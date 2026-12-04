@@ -1,0 +1,49 @@
+# --- Never commit game data -------------------------------------------------
+# Penguin Explosion is bring-your-own-copy. Nothing derived from a dump may enter the repo.
+*.nsp
+*.xci
+*.nsz
+*.xcz
+*.nca
+*.ncz
+*.tik
+*.cert
+*.nso
+*.npdm
+*.keys
+!/program/tests/fake.keys
+keys.txt
+*.7z
+*.zip
+*.rar
+
+# --- Build output -------------------------------------------------------------
+build/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+compile_commands.json
+
+# --- Repository layout ---------------------------------------------------------
+# games/: the user's dumps and keys (only its README is committed)
+/games/*
+!/games/README.md
+# builds/: penguin and penguin-tcc (shipped as release artifacts, never committed)
+/builds/
+# recompiled/: extracted and recompiled games, settings, saves and logs (derived from the user's dump)
+/recompiled/
+/rebuild.log
+/TO_TEST.md
+
+# --- Runtime data (portable mode) --------------------------------------------
+data/
+portable.txt
+*.log
+*.jsonl
+crash-*.txt
+
+# --- Python ---------------------------------------------------------------------
+__pycache__/
+*.pyc

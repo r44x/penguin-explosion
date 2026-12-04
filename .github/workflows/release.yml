@@ -1,0 +1,174 @@
+name: Release
+
+# Builds every release download on GitHub's machines and attaches them to the release:
+#   penguin-explosion-<version>-windows-x64.zip            data in %APPDATA%\Penguin Explosion
+#   penguin-explosion-<version>-windows-x64-portable.zip   with portable.txt: data next to penguin.exe
+#   penguin-explosion-<version>-linux-x86_64.AppImage      Linux, glibc 2.35+ (built on Ubuntu 22.04)
+#   penguin-explosion-<version>-linux-x86_64.tar.gz        the same folder as the AppImage, for RecompLauncher and others
+#   SHA256SUMS.txt                                         checksums of the four
+# The packages come from the project's own CPack setup (program/CMakeLists.txt): the programs, penguin-tcc
+# with its tcc/ folder, the README, recomplauncher.json and the licences.
+# Runs for every release and pre-release when it's published on GitHub, and again when a pre-release is
+# turned into a full release ("released"): the downloads are rebuilt and replaced (--clobber). Or by hand
+# from Actions: with a tag, it rebuilds that tag's downloads (creating the release if needed: a pre-release
+# while the version is 0.x or has a suffix like v1.1.0-rc1); without one, it only builds (a test run: the
+# files are kept as workflow artifacts and nothing is published). Tags and releases are made only when the
+# project owner asks. No game data is ever involved.
+
+on:
+  release:
+    types: [published, released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach to (e.g. v0.1.0). Empty: test build, nothing published'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  # the release tag, empty for a test build (by hand, no tag)
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.event_name == 'release' && github.event.release.tag_name || '') }}
+  SRC: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || (github.event_name == 'release' && github.event.release.tag_name || github.ref) }}
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SRC }}
+          submodules: recursive
+      - name: Build and test
+        working-directory: program
+        # The C runtime is linked in (MultiThreaded), so players don't need the Visual C++ runtime.
+        run: |
+          cmake -S . -B build/release -G "Visual Studio 17 2022" -A x64 -DPEN_WERROR=ON -DPEN_COPY_TO_SOURCE=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build/release --config Release
+          ctest --test-dir build/release -C Release --output-on-failure
+      - name: Zips
+        shell: bash
+        run: |
+          V="${TAG#v}"; [ -n "$V" ] || V="0.0.0-test"
+          cd program
+          cpack --config build/release/CPackConfig.cmake -C Release -D CPACK_PACKAGE_FILE_NAME="penguin-explosion-$V-windows-x64"
+          mkdir -p ../dist && cp build/release/package/*.zip ../dist/
+          cd ../dist
+          N="penguin-explosion-$V-windows-x64"
+          # the portable zip: the same folder, under its own name, with portable.txt
+          7z x -y -op "$N.zip" > /dev/null
+          mv "p/$N" "p/$N-portable"
+          printf 'This file turns on portable mode: Penguin Explosion keeps its games, settings, saves and logs\r\nin the "data" folder next to penguin.exe instead of %%APPDATA%%\\Penguin Explosion.\r\nDelete it to use %%APPDATA%%\\Penguin Explosion instead.\r\n' > "p/$N-portable/portable.txt"
+          (cd p && 7z a -tzip -mx=9 "../$N-portable.zip" "$N-portable" > /dev/null)
+          rm -rf p
+          ls -l
+      - name: Smoke test
+        shell: bash
+        run: |
+          cd dist
+          for z in *.zip; do 7z x -y -o"t_${z%.zip}" "$z" > /dev/null; done
+          for d in t_*/*/; do
+            "$d/penguin-cli.exe" --data "$PWD/d_$(basename "$d")" --cli help | head -3
+            test -f "$d/recomplauncher.json" && test -f "$d/penguin-tcc.exe" && test -d "$d/tcc/include"
+          done
+          ls t_*-portable/*/portable.txt
+          # portable mode: data next to the program
+          for d in t_*-portable/*/; do "$d/penguin-cli.exe" --cli scan || true; test -d "$d/data/logs"; done
+          # RecompLauncher's data folder wins over portable.txt
+          for d in t_*-portable/*/; do
+            RECOMPLAUNCHER_DATA="$(cygpath -w "$PWD")\\rl-data" "$d/penguin-cli.exe" --cli scan || true
+            test -d rl-data/logs
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*.zip
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SRC }}
+          submodules: recursive
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3 libasound2-dev libpulse-dev libx11-dev libxext-dev \
+            libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev \
+            libibus-1.0-dev libudev-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev wayland-protocols
+      - name: Build and test
+        working-directory: program
+        run: |
+          cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DPEN_COPY_TO_SOURCE=OFF
+          cmake --build build/release
+          ctest --test-dir build/release --output-on-failure
+      - name: AppDir
+        run: |
+          # Linux has no separate penguin-cli (that's a Windows console twin): penguin itself takes --cli
+          DESTDIR="$PWD/stage" cmake --install program/build/release --prefix /
+          D=AppDir
+          mkdir -p $D/usr/bin
+          cp -a stage/. $D/usr/bin/
+          cp program/packaging/recomplauncher.json $D/
+          cp program/resources/penguin.png $D/penguin.png
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Penguin Explosion' \
+            'Comment=Prinny 1 and 2, recompiled for PC (bring your own copy)' \
+            'Exec=penguin' 'Icon=penguin' 'Categories=Game;' 'Terminal=false' > $D/penguin.desktop
+          ln -s usr/bin/penguin $D/AppRun
+          ls -R $D | head -40
+      - name: AppImage and tarball
+        run: |
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          V="${TAG#v}"; [ -n "$V" ] || V="0.0.0-test"
+          mkdir -p dist
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool-x86_64.AppImage AppDir "dist/penguin-explosion-$V-linux-x86_64.AppImage"
+          # the same folder as a tarball, under one top folder (links kept)
+          cp -a AppDir "penguin-explosion-$V-linux-x86_64"
+          tar -czf "dist/penguin-explosion-$V-linux-x86_64.tar.gz" --owner=0 --group=0 "penguin-explosion-$V-linux-x86_64"
+      - name: Smoke test
+        run: |
+          A=$(ls dist/*.AppImage)
+          chmod +x "$A"
+          APPIMAGE_EXTRACT_AND_RUN=1 "$A" --data /tmp/ai-data --cli help | head -5
+          # the way RecompLauncher runs it: unpacked, from another folder, APPIMAGE unset, data in {data}
+          "$PWD/$A" --appimage-extract > /dev/null
+          test -f squashfs-root/recomplauncher.json && test -x squashfs-root/usr/bin/penguin-tcc
+          (cd /tmp && env -u APPIMAGE APPDIR="$OLDPWD/squashfs-root" "$OLDPWD/squashfs-root/AppRun" --data /tmp/rl-data --cli scan) || true
+          test -d /tmp/rl-data/logs && ! test -e squashfs-root/usr/bin/data
+          mkdir t && tar -xzf dist/*.tar.gz -C t && t/*/usr/bin/penguin --data /tmp/rl-data2 --cli help | head -2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.AppImage
+            dist/*.tar.gz
+
+  publish:
+    needs: [windows, linux]
+    if: ${{ github.event_name == 'release' || inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum *.zip *.AppImage *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            PRE=""; case "$TAG" in v0.*|*-*) PRE="--prerelease" ;; esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" $PRE --title "Penguin Explosion ${TAG#v}" \
+              --notes "Built automatically from $TAG. Downloads: Windows zip, Windows portable zip, Linux AppImage and tarball; checksums in SHA256SUMS.txt. This download contains no game data. Penguin Explosion is an independent fan project, not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo."
+          fi
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

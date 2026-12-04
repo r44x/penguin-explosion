@@ -1,0 +1,208 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Penguin Explosion",
+  "repo": "r44x/penguin-explosion",
+  "inputs": [
+    {
+      "id": "prinny1",
+      "label": "Your Prinny: Can I Really Be the Hero? (.xci or .nsp)",
+      "help": "Your own dump of the Western release, 1.0.0, 1.0.2 or 1.0.3 (the Japanese 1.0.0 / 1.0.1 work too, but are untested). The cartridge with both games works too.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["xci", "nsp"], "requires": ["prod", "title", "prinny1-update"] }]
+    },
+    {
+      "id": "prinny1-update",
+      "label": "Prinny 1's update (.nsp), 1.0.2 or 1.0.3",
+      "help": "Only if your dump is 1.0.0 and you want an update; 1.0.0 plays without it.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["nsp"] }]
+    },
+    {
+      "id": "prinny2",
+      "label": "Your Prinny 2: Dawn of Operation Panties, Dood! (.xci or .nsp)",
+      "help": "Your own dump of the Western release, 1.0.0, 1.0.2 or 1.0.3 (the Japanese 1.0.0 / 1.0.1 work too, but are untested). The cartridge with both games works too.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["xci", "nsp"], "requires": ["prod", "title", "prinny2-update"] }]
+    },
+    {
+      "id": "prinny2-update",
+      "label": "Prinny 2's update (.nsp), 1.0.2 or 1.0.3",
+      "help": "Only if your dump is 1.0.0 and you want an update; 1.0.0 plays without it.",
+      "role": "update",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["nsp"] }]
+    },
+    {
+      "id": "prod",
+      "label": "Your Switch's prod.keys",
+      "help": "Dumped from your own console. It opens your dump; it is never copied.",
+      "role": "key",
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
+    },
+    {
+      "id": "title",
+      "label": "Your Switch's title.keys",
+      "help": "Only for an eShop .nsp dumped without its ticket.",
+      "role": "key",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["keys"] }]
+    }
+  ],
+  "games": [
+    { "id": "prinny1", "name": "Prinny: Can I Really Be the Hero?", "args": ["--play=prinny1"], "inputs": ["prinny1", "prinny1-update"] },
+    { "id": "prinny2", "name": "Prinny 2: Dawn of Operation Panties, Dood!", "args": ["--play=prinny2"], "inputs": ["prinny2", "prinny2-update"] }
+  ],
+  "prepare": {
+    "program": ["penguin-cli.exe", "usr/bin/penguin", "penguin"],
+    "args": [
+      "--data", "{data}", "--cli", "prepare",
+      "--prinny1={input:prinny1}", "--prinny1-update={input:prinny1-update}",
+      "--prinny2={input:prinny2}", "--prinny2-update={input:prinny2-update}",
+      "--keys={input:prod}", "--title-keys={input:title}"
+    ],
+    "label": "Copying your game and recompiling its code"
+  },
+  "start": {
+    "program": ["penguin.exe", "usr/bin/penguin", "penguin"],
+    "args": ["--data", "{data}"]
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "opengl": "4.5" } },
+    "linux": { "glibc": "2.35", "graphics": { "opengl": "4.5" } }
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": "{data}/penguin.ini",
+      "new": { "video_fullscreen": "1" }
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen", "label": "Full Screen", "group": "Video",
+      "help": "Borderless, the size of your display.",
+      "choices": [
+        { "label": "On", "set": { "video_fullscreen": "1" } },
+        { "label": "Off", "set": { "video_fullscreen": "0" } }
+      ],
+      "defaults": { "video_fullscreen": "0" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Video",
+      "help": "Waits for the display, so the picture doesn't tear.",
+      "choices": [
+        { "label": "On", "set": { "video_vsync": "1" } },
+        { "label": "Off", "set": { "video_vsync": "0" } }
+      ],
+      "defaults": { "video_vsync": "1" }
+    },
+    {
+      "id": "scale", "label": "Internal Resolution", "group": "Video",
+      "help": "What the game draws at. Original is the console's own 960x544; High draws it twice as large.",
+      "choices": [
+        { "label": "Original", "set": { "video_scale": "1" } },
+        { "label": "High", "set": { "video_scale": "2" } }
+      ],
+      "defaults": { "video_scale": "1" }
+    },
+    {
+      "id": "aspect", "label": "Aspect Ratio", "group": "Video",
+      "help": "Wider than 16:9, stages show more at the sides. The HUD and menus keep their shape.",
+      "choices": [
+        { "label": "16:9 (original)", "set": { "video_aspect": "0" } },
+        { "label": "21:9", "set": { "video_aspect": "1" } },
+        { "label": "32:9", "set": { "video_aspect": "2" } }
+      ],
+      "defaults": { "video_aspect": "0" }
+    },
+    {
+      "id": "framerate", "label": "Frame Rate", "group": "Video",
+      "help": "Extra frames drawn in between. The game keeps its own pace.",
+      "choices": [
+        { "label": "Original (60 FPS)", "set": { "video_frame_rate": "0" } },
+        { "label": "120 FPS", "set": { "video_frame_rate": "120" } },
+        { "label": "240 FPS", "set": { "video_frame_rate": "240" } },
+        { "label": "360 FPS", "set": { "video_frame_rate": "360" } }
+      ],
+      "defaults": { "video_frame_rate": "0" }
+    },
+    {
+      "id": "smooth", "label": "Scaling", "group": "Video",
+      "help": "How the picture is stretched to the window: smooth, or sharp pixels.",
+      "choices": [
+        { "label": "Smooth", "set": { "video_smooth": "1" } },
+        { "label": "Sharp", "set": { "video_smooth": "0" } }
+      ],
+      "defaults": { "video_smooth": "1" }
+    },
+    {
+      "id": "fonts", "label": "Improved Fonts", "group": "Video",
+      "help": "The game's font drawn pixel for pixel instead of blurred (2x and up).",
+      "choices": [
+        { "label": "On", "set": { "video_improved_fonts": "1" } },
+        { "label": "Off", "set": { "video_improved_fonts": "0" } }
+      ],
+      "defaults": { "video_improved_fonts": "1" }
+    },
+    {
+      "id": "sprites", "label": "Sprite Filter", "group": "Video",
+      "help": "Sharp draws sprites and backgrounds pixel for pixel. Original stays soft.",
+      "choices": [
+        { "label": "Original", "set": { "video_sharp_sprites": "0" } },
+        { "label": "Sharp", "set": { "video_sharp_sprites": "1" } }
+      ],
+      "defaults": { "video_sharp_sprites": "0" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Audio",
+      "help": "The game's sound and music.",
+      "slider": { "key": "audio_volume", "min": 0, "max": 100, "step": 5, "format": "%g" },
+      "defaults": { "audio_volume": "100" }
+    },
+    {
+      "id": "buttons", "label": "Button Style", "group": "Controls",
+      "help": "The button pictures the game shows.",
+      "choices": [
+        { "label": "Switch", "set": { "controls_button_style": "0" } },
+        { "label": "Xbox", "set": { "controls_button_style": "1" } },
+        { "label": "PlayStation", "set": { "controls_button_style": "2" } }
+      ],
+      "defaults": { "controls_button_style": "0" }
+    },
+    {
+      "id": "docked", "label": "Console Mode", "group": "Game",
+      "help": "Docked, as on a TV, or handheld, as on the console's own screen.",
+      "choices": [
+        { "label": "Docked (TV)", "set": { "game_docked": "1" } },
+        { "label": "Handheld", "set": { "game_docked": "0" } }
+      ],
+      "defaults": { "game_docked": "1" }
+    },
+    {
+      "id": "native", "label": "Native Code", "group": "Game", "advanced": true,
+      "help": "Off runs the game on the interpreter, much slower. For finding problems only.",
+      "choices": [
+        { "label": "On (recompiled)", "set": { "recomp_native": "1" } },
+        { "label": "Off (interpreter)", "set": { "recomp_native": "0" } }
+      ],
+      "defaults": { "recomp_native": "1" }
+    }
+  ],
+  "saves": ["{data}/saves"],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }],
+    "saves": [{ "path": "{data}/saves" }],
+    "cache": [{ "path": "{data}/cache" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "open": "saves" },
+    { "id": "cache", "label": "Clear Shader Cache", "clear": "cache" }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "3": "This game isn't set up yet. Press Set Up on its page and choose your dump."
+  }
+}
