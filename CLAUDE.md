@@ -8,7 +8,7 @@ Layout: `Penguin-Explosion/` is the repository. `program/` is the project itself
 
 ## Rules from the user
 
-- **Don't commit or push** unless the user asks. The remote is github.com/r44x/penguin-explosion (`origin`, branch `main`, private, empty so far).
+- **Don't commit or push** unless the user asks. The remote is github.com/r44x/penguin-explosion (`origin`, branch `main`, private; first pushed 2026-12-04 with the 0.1.0 pre-release).
 - **No game data in the repo**, ever: no dumps, keys, extracted files or generated C. Addresses, IDs and hashes are fine.
 - **Dependencies:** SDL3 and TinyCC (submodules) only. Don't add libraries. No FFmpeg: video decoding, if needed, is written here.
 - TinyCC stays a **separate executable** (`penguin-tcc`): never link libtcc into `penguin` (MIT vs LGPL).
