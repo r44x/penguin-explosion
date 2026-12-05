@@ -1,74 +1,71 @@
-# Penguin Explosion
+# Penguin Explosion: Prinny 1 and 2 on PC
 
-Play *Prinny: Can I Really Be the Hero?* and *Prinny 2: Dawn of Operation Panties, Dood!* natively on Windows and Linux. Penguin Explosion recompiles the games' own code into native code **on your PC, from your own Nintendo Switch dump and keys**. This repository contains no game data.
+<a href="https://recomplauncher.com/game/penguin-explosion"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
+Play *Prinny: Can I Really Be the Hero?* and *Prinny 2: Dawn of Operation Panties, Dood!* natively on Windows and Linux. Penguin Explosion turns the games from **your own Nintendo Switch copy** into a native PC program: no emulator. It comes with no game data.
 
 > Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. *Prinny* is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo.
 
-## Status
+## Features
 
-**0.1.0 is an early pre-release.** What works:
+- Both games, with sound, music and saves
+- Keyboard and gamepads (Xbox, PlayStation, Switch Pro, Steam and others), with rebinding
+- Widescreen: 21:9 and 32:9, showing more of each stage while the HUD and menus keep their shape
+- A higher internal resolution, sharper fonts and an optional sharp sprite filter
+- Smoother motion: up to 360 frames a second, with frames drawn in between (the game keeps its own pace)
+- Button pictures to match your controller: Switch, Xbox or PlayStation
+- An in-game menu for all of it, plus controls, docked or handheld mode, language, your player name and save import and export
 
-- Finding your dumps (NSP or XCI, any region, base game plus update in any combination, including the two-game bundle cartridge), decrypting them with your keys, applying the update and checking every byte against the dump's own hashes.
-- Prinny 1 and Prinny 2, Western 1.0.0, 1.0.2 and 1.0.3, recompiled to native code on your PC and played in a window with sound and a controller. Prinny 1 has been played through its first six stages; Prinny 2 into its second stage. Saving and loading work in both.
-- A launcher (pick the game, install, play) and an in-game menu (F1, or L3+R3 on a gamepad): full screen, internal resolution (Original or High), widescreen (21:9 and 32:9), improved fonts, sprite filter, frame rate up to 360 fps with frames drawn in between, controls, docked mode, language, player name, saves import and export.
-- Keyboard: arrows, X = A, Z = B, Enter = Plus; F11 toggles full screen.
+Penguin Explosion is still in progress: expect rough edges.
 
-Not tested yet: **Linux** (it builds and its tests pass on GitHub's machines, but nobody has played on it), the **Japanese** versions (they recompile, but no dump has been tried), Prinny 1 past stage 6 and Prinny 2 past stage 2. The first start is slow while the game compiles its shaders; they're cached for the next time. Plans, progress and known gaps are in [program/docs/DESIGN.md](program/docs/DESIGN.md).
+## Supported versions
 
-## Playing a release
+| Game | Version | Status |
+|---|---|---|
+| Prinny: Can I Really Be the Hero? | Western 1.0.0, 1.0.2, 1.0.3 | Playable: tested through the first six stages |
+| Prinny 2: Dawn of Operation Panties, Dood! | Western 1.0.0, 1.0.2, 1.0.3 | Playable: tested into the second stage |
+| Either game | Japanese 1.0.0, 1.0.1 | Untested: they should work, but no one has tried them yet |
 
-Download the zip for Windows (the `-portable` one keeps everything in its own folder), or the AppImage or tarball for Linux, from the repository's Releases page, and unpack it anywhere. Start `penguin.exe` (Linux: `penguin`): the launcher shows the games folder it reads (by default `%APPDATA%\Penguin Explosion\games`, `~/.local/share/penguin-explosion/games` on Linux, or `data/games` next to the program in the portable zip). Put your dumps and your `prod.keys` there, then INSTALL and PLAY.
+Your copy can be an **NSP** or **XCI**, the base game with or without its update, including the cartridge with both games. The 1.0.1 update isn't supported: use 1.0.3 (or 1.0.0 without an update). Penguin Explosion recognises the games by what's inside the files, not by their names.
 
 ## What you need
 
-- Your own dump of either game, or both: NSP or XCI, Western (North America / Europe) or Japanese, version 1.0.0, or the 1.0.2 or 1.0.3 update (1.0.0 / 1.0.1 in Japan: they recompile, but have never been tested and may not work).
-- Your console's `prod.keys` (dumped with Lockpick_RCM from your own Switch). Put it in `games/` next to your dumps.
+- Your own dump of either game, or both.
+- Your console's `prod.keys`, dumped from your own Switch. It opens your dump and is never copied. A `title.keys` is only needed for an eShop NSP dumped without its ticket.
+- Windows 10 or 11 (64-bit), or Linux with glibc 2.35 or newer (Ubuntu 22.04 and later). A graphics card with OpenGL 4.5.
 
-## Build
+## Download
 
-**Windows.** Install the tools once, from PowerShell:
+Releases are on the [Releases page](https://github.com/r44x/penguin-explosion/releases): a zip for Windows (nothing to install; the portable zip keeps everything next to `penguin.exe`) and an AppImage for Linux (make it executable and run it). [RecompLauncher](https://recomplauncher.com/game/penguin-explosion) installs, sets up and updates Penguin Explosion for you: pick your dumps and keys, then press Play.
 
-```powershell
-winget install --id Git.Git -e
-winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
-```
+Linux builds are made and tested automatically, but no one has played on Linux yet.
 
-Get the source with its submodules (SDL3 and TinyCC): `git clone --recursive`, or `git submodule update --init` in an existing checkout (`program/scripts/bootstrap` does it too). Then double-click **`rebuild.bat`**: it finds Visual Studio, builds, runs the tests and opens the launcher. By hand, in **Developer PowerShell for VS 2022**:
+## Play
 
-```powershell
-cd program
-cmake --preset windows-msvc
-cmake --build --preset windows-msvc
-```
+1. Start Penguin Explosion. The launcher shows the games folder it reads: put your dumps and your `prod.keys` there (subfolders are fine).
+2. Pick a game with Left / Right and press **INSTALL**. The first time, Penguin Explosion copies the game out of your dump and prepares it (about a minute). After that, your dump isn't needed any more.
+3. Press **PLAY**. The very first start is slower while the game's shaders are prepared; they're kept for next time.
+4. Press **F1** (or **L3+R3** on a gamepad) at any time for the in-game menu.
 
-**Linux.** You need `git cmake ninja-build gcc`.
+| Switch | Keyboard | Gamepad |
+|---|---|---|
+| D-pad | Arrow keys | D-pad or left stick |
+| A / B | X / Z | Right / bottom face button |
+| X / Y | S / A | Top / left face button |
+| L / R | Q / W | LB / RB (L1 / R1) |
+| ZL / ZR | 1 / 2 | LT / RT (L2 / R2) |
+| + / − | Enter / Backspace | Start / Back |
 
-```sh
-cd program
-cmake --preset linux-release
-cmake --build --preset linux-release
-```
+The gamepad's face buttons act by position, as on a Switch controller, whatever is printed on them. **F11** switches full screen. Rebind under **F1 → Controls**.
 
-The build puts `penguin` in `builds/` (on Windows `penguin.exe`, the launcher, and `penguin-cli.exe`, the same program for the command line). Run the tests with `ctest --preset <preset>` from `program/`; they need no game data.
+Your settings, saves and prepared games are kept in `%APPDATA%\Penguin Explosion` on Windows and `~/.local/share/penguin-explosion` on Linux (next to the program with the portable zip).
 
-**GCC on Windows** (a check of the code under GCC's warnings, as Linux builds it, without Linux): with MSYS2's MinGW-w64 GCC (`C:\msys64\mingw64\bin`) on the `PATH`, `cmake --preset windows-gcc` then `cmake --build --preset windows-gcc` (warnings are errors). The Linux-only code: with MSYS2's own POSIX GCC (`pacman -S gcc`), `bash program/scripts/posix_check.sh` from an MSYS2 shell compiles every file as POSIX code and runs the core tests.
+## For developers
 
-**Release package.** After a build, from `program/`: `cpack --config build/windows-msvc/CPackConfig.cmake -C RelWithDebInfo` (Linux: `cpack --config build/linux-release/CPackConfig.cmake`). It writes `build/<preset>/package/penguin-explosion-<version>-<os>-x64.zip` (`.tar.gz` on Linux): the programs, `penguin-tcc` with its `tcc/` folder, the README and the licences. Unpacked anywhere, it keeps its data in `%APPDATA%\Penguin Explosion` (`~/.local/share/penguin-explosion`), or in `data/` next to it when a `portable.txt` file is there.
+Building, the command line and the code layout are in [program/docs/DEVELOPMENT.md](program/docs/DEVELOPMENT.md). How Penguin Explosion works, what the dumps showed, known gaps and next steps are in [program/docs/DESIGN.md](program/docs/DESIGN.md).
 
-## Command line
+## Licence
 
-```sh
-penguin --cli scan                       # list your dumps and the games in them
-penguin --cli identify <file>            # everything inside one NSP or XCI
-penguin --cli keys                       # check your keys file
-penguin --cli verify <game id>           # check a game against the dump's hashes
-penguin --cli extract <game id>          # write its files (update applied) to recompiled/
-penguin --cli install <game id>          # copy it out of the dump, so it runs without the dump and keys
-penguin --cli recompile <game id>        # turn its code into native code (about 30 s; INSTALL in the launcher does it)
-penguin --cli boot <game id>             # start it (native code where recompiled) and report where it stops
-penguin --cli run <game id>              # the same, in a window (OpenGL 4.5), with sound and a controller
-penguin --cli vfs <game id> list         # the game's own archives (list, check, extract)
-penguin --cli help
-```
+Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), and the launcher font is [Lato](https://www.latofonts.com/) (SIL Open Font License 1.1). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
 
-Game ids look like `prinny1-west-1.0.3` (`scan` lists them). Without `--cli`, `penguin` opens the launcher: pick a game with Left/Right, INSTALL it once, then PLAY.
+Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. *Prinny* is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo.
