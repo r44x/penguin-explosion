@@ -11,6 +11,15 @@ on:
   pull_request:
 
 jobs:
+  recomplauncher:
+    # RecompLauncher ignores a recomplauncher.json that doesn't match its schema
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/schema.json" https://recomplauncher.com/schema/recomplauncher.json
+          python3 program/scripts/check_recomplauncher.py "$RUNNER_TEMP/schema.json"
+
   linux:
     runs-on: ubuntu-24.04
     defaults:

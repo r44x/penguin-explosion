@@ -76,7 +76,7 @@
     {
       "id": "main",
       "format": "ini",
-      "file": "{data}/penguin.ini",
+      "file": [{ "path": "{data}/penguin.ini" }],
       "new": { "video_fullscreen": "1" }
     }
   ],

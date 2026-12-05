@@ -468,10 +468,12 @@ No WSL (the user's decision) and no Linux machine yet. What is checked instead, 
   - Wrong inputs: Prinny 2's XCI as Prinny 1, a text file as the dump, a missing prod.keys, the 1.0.2 update, a text file as the update, the game as its own update. Each gave its `wrong-input` line.
   - `--play=prinny2` started 1.0.3 and ran 900 frames.
   - `--play` before any setup exits 3.
+  - The 0.1.0 release zip (2026-12-04, downloaded from GitHub, checksum checked): Prinny 1 base + 1.0.3 update and Prinny 2's 1.0.3 XCI set up in one `prepare` run (77 s); `--play=prinny1` and `--play=prinny2` ran 2,400 frames each, no warning.
 - **Not done:**
   - `.nup`, the format RecompLauncher prefers for Switch games (unencrypted, no keys): no reader yet.
   - No `check.ids`, so no Verified Copies badge. The launcher reads an XCI's title ID from its file name, and the bundle cartridge holds both games, so a check could refuse a good copy. The setup step checks by content instead.
   - Not tried in RecompLauncher itself.
+- **0.1.0's file was refused by RecompLauncher** (reported by the user, 2026-12-05): `config[0].file` was a string, and the schema wants a list of places (`[{ "path": "{data}/penguin.ini" }]`, the same shape as `folders`). Fixed. `program/scripts/check_recomplauncher.py` now checks the file against the published schema (https://recomplauncher.com/schema/recomplauncher.json), and CI runs it on every push.
 
 ## Known gaps and next steps
 - **Prinny 2 checkpoints:** the deep test's save-based scenarios exist for Prinny 1 only (2026-12-04). Prinny 2 needs its own: a save at the Prinny Base (the Save Manager at x about 225) and one route per stage.
