@@ -42,9 +42,9 @@ Linux builds are made and tested automatically, but no one has played on Linux y
 
 ## Play
 
-1. Start Penguin Explosion. The launcher shows the games folder it reads: put your dumps and your `prod.keys` there (subfolders are fine).
-2. Pick a game with Left / Right and press **INSTALL**. The first time, Penguin Explosion copies the game out of your dump and prepares it (about a minute). After that, your dump isn't needed any more.
-3. Press **PLAY**. The very first start is slower while the game's shaders are prepared; they're kept for next time.
+1. Start Penguin Explosion. Put your dumps and your `prod.keys` in its games folder (subfolders are fine); if it finds none, **Open games folder** opens it for you.
+2. The launcher shows a cartridge for each game it finds. Select one with Left / Right and press **Recompile**. The first time, Penguin Explosion copies the game out of your dump and prepares it (about a minute). After that, your dump isn't needed any more.
+3. Press **Play**. The very first start is slower while the game's shaders are prepared; they're kept for next time.
 4. Press **F1** (or **L3+R3** on a gamepad) at any time for the in-game menu.
 
 | Switch | Keyboard | Gamepad |
