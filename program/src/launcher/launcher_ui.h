@@ -60,6 +60,8 @@ typedef struct {
     lnc_cart carts[LV_MAX_ENTRIES];
     int ncarts;
     bool scanning;           /* the first scan hasn't come back yet */
+    float scan_progress;     /* while scanning: 0..1, and what the scan checks now (lnc_set_scan_progress) */
+    char scan_text[160];
     /* No version found: the shelf holds one generic cartridge, entries[0], made by lnc_set_entries:
        the game's title (launcher.title, else header.game), the console, the accepted regions (its
        region) and formats (its format), no version and no status pill; Open games folder. */
@@ -125,6 +127,8 @@ void lnc_input_device(lnc *l, int family);
 
 /* Recompiling: which version (NULL or "" when it ended) and how far it got. */
 void lnc_set_busy(lnc *l, const char *id, float progress, const char *what);
+/* The scan's progress (0..1) and what it checks now, shown while the shelf is still empty. */
+void lnc_set_scan_progress(lnc *l, float progress, const char *what);
 
 /* A message in a version's status line in place of its usual one (a failed recompilation); NULL
    or "" clears it. */

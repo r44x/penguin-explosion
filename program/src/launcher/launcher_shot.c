@@ -1,4 +1,4 @@
-/* tpl --cli launcher-shot: the launcher drawn without a window, saved as PNG, for the docs, the
+/* pen --cli launcher-shot: the launcher drawn without a window, saved as PNG, for the docs, the
    screenshots a visual change shows and comparing with the Penpot boards. The settings are empty (not
    the user's ini), so a picture is the same on every machine; --demo picks the made-up versions. */
 #include "launcher/launcher.h"
@@ -20,6 +20,7 @@ static void usage(void)
 {
     printf("launcher-shot [options] --out <file.png>\n"
            "  --demo <name>       made-up versions: switch, psp, saturn, recompiling (default: the project's)\n"
+           "  --scanning <what>   the first scan under way, checking <what> (\"\": no progress line yet)\n"
            "  --size <w>x<h>      the window in design units (default 850x594)\n"
            "  --scale <s>         pixels per design unit (default 1)\n"
            "  --focus <c>[:<a>]   select cartridge c (0-based) and focus its action a (default: the shelf)\n"
@@ -32,7 +33,7 @@ static void usage(void)
 
 int launcher_shot(int argc, char **argv)
 {
-    const char *out = NULL, *demo = NULL;
+    const char *out = NULL, *demo = NULL, *scanning = NULL;
     int w = (int)LNC_W, h = (int)LNC_H, cart = 0, action = -1, family = UIP_FAMILY_KEYBOARD;
     float scale = 1, mx = -1, my = -1;
     bool open = false, quit = false, quit_click = false, full = false, ok;
@@ -56,6 +57,7 @@ int launcher_shot(int argc, char **argv)
         i++;
         if (strcmp(a, "--out") == 0) out = v;
         else if (strcmp(a, "--demo") == 0) demo = v;
+        else if (strcmp(a, "--scanning") == 0) scanning = v;
         else if (strcmp(a, "--size") == 0 && sscanf(v, "%dx%d", &w, &h) == 2) {}
         else if (strcmp(a, "--scale") == 0) scale = (float)atof(v);
         else if (strcmp(a, "--mouse") == 0 && sscanf(v, "%f,%f", &mx, &my) == 2) {}
@@ -75,9 +77,10 @@ int launcher_shot(int argc, char **argv)
     if (demo) launcher_demo_header(demo, &def);
     config_init(&cfg);
     launcher_games_dir(NULL, games, sizeof games);
-    n = p->scan ? p->scan(p->user, games, e, LV_MAX_ENTRIES) : 0;
+    n = scanning || !p->scan ? 0 : p->scan(p->user, games, NULL, NULL, e, LV_MAX_ENTRIES);
     lnc_init(&l, &def, &cfg, p);
-    lnc_set_entries(&l, e, n);
+    if (scanning) lnc_set_scan_progress(&l, scanning[0] ? 0.3f : 0, scanning);   /* the first scan, under way */
+    else lnc_set_entries(&l, e, n);
     lnc_input_device(&l, family);
     l.fullscreen = full;
     for (int i = 0; i < n; i++)

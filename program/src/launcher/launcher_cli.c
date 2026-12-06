@@ -2376,7 +2376,7 @@ static int scan_versions(const char *folder, lv_entry *out, int cap)
     const launcher_provider *p = launcher_provider_active();
     char dir[PEN_PATH_MAX];
     launcher_games_dir(folder, dir, sizeof dir);
-    return p->scan ? p->scan(p->user, dir, out, cap) : 0;
+    return p->scan ? p->scan(p->user, dir, NULL, NULL, out, cap) : 0;
 }
 
 static int list_versions(const char *folder)

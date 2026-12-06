@@ -45,8 +45,11 @@ typedef struct {
 typedef struct {
     void *user;
     /* Every supported version with its state, found or not (a missing one is LV_NOT_FOUND). Runs on a
-       worker thread: no UI, no SDL. Returns how many were written to out (at most cap). */
-    int (*scan)(void *user, const char *games_dir, lv_entry *out, int cap);
+       worker thread: no UI, no SDL. Returns how many were written to out (at most cap). progress (may
+       be NULL) takes 0..1 and what it checks now, in plain words ("Checking <file> (3 of 10)"): the
+       launcher shows it under "Looking for games" while the shelf is empty. */
+    int (*scan)(void *user, const char *games_dir, void (*progress)(void *ctx, float done, const char *what), void *ctx,
+                lv_entry *out, int cap);
     /* Recompiles one version, in the child process "--cli prepare <id>": calls progress (0..1, what it
        does now) as it goes, and writes its stamp last. false with a reason in err. */
     bool (*prepare)(void *user, const lv_entry *e, void (*progress)(void *ctx, float done, const char *what),

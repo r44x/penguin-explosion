@@ -407,6 +407,14 @@ void lnc_set_busy(lnc *l, const char *id, float progress, const char *what)
     lnc_build_actions(l);
 }
 
+void lnc_set_scan_progress(lnc *l, float progress, const char *what)
+{
+    progress = progress < 0 ? 0 : progress > 1 ? 1 : progress;
+    if (progress != l->scan_progress || strcmp(l->scan_text, what ? what : "") != 0) l->dirty = true;
+    l->scan_progress = progress;
+    copy(l->scan_text, sizeof l->scan_text, what);
+}
+
 void lnc_set_note(lnc *l, const char *id, const char *text)
 {
     copy(l->note_id, sizeof l->note_id, text && text[0] ? id : "");

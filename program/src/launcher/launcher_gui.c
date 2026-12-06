@@ -37,6 +37,8 @@ static struct {
 
     pen_thread scan_thread;
     bool scan_running, scan_done, scan_again;
+    float scan_progress;        /* the worker's progress, under lock */
+    char scan_text[160];
     lv_entry scanned[LV_MAX_ENTRIES];
     int nscanned;
 
@@ -52,12 +54,21 @@ static struct {
 
 /* ---- the workers ---------------------------------------------------------------------------- */
 
+static void scan_progress(void *ctx, float done, const char *what)
+{
+    (void)ctx;
+    pen_mutex_lock(&G.lock);
+    G.scan_progress = done;
+    snprintf(G.scan_text, sizeof G.scan_text, "%s", what ? what : "");
+    pen_mutex_unlock(&G.lock);
+}
+
 static void scan_worker(void *arg)
 {
     static lv_entry out[LV_MAX_ENTRIES];
     int n;
     (void)arg;
-    n = G.prov->scan ? G.prov->scan(G.prov->user, G.games_dir, out, LV_MAX_ENTRIES) : 0;
+    n = G.prov->scan ? G.prov->scan(G.prov->user, G.games_dir, scan_progress, NULL, out, LV_MAX_ENTRIES) : 0;
     pen_mutex_lock(&G.lock);
     memcpy(G.scanned, out, (size_t)n * sizeof out[0]);
     G.nscanned = n;
@@ -70,6 +81,8 @@ static void start_scan(void)
     if (G.scan_running) { G.scan_again = true; return; }
     G.scan_running = true;
     G.scan_done = false;
+    G.scan_progress = 0;
+    G.scan_text[0] = 0;
     if (!pen_thread_start(&G.scan_thread, scan_worker, NULL, "scan")) {
         LOGE(SUB_LAUNCHER, "could not start the scan");
         G.scan_running = false;
@@ -79,11 +92,18 @@ static void start_scan(void)
 static void poll_scan(void)
 {
     bool done;
+    float progress;
+    char text[160];
     if (!G.scan_running) return;
     pen_mutex_lock(&G.lock);
     done = G.scan_done;
+    progress = G.scan_progress;
+    snprintf(text, sizeof text, "%s", G.scan_text);
     pen_mutex_unlock(&G.lock);
-    if (!done) return;
+    if (!done) {
+        lnc_set_scan_progress(&G.ui, progress, text);
+        return;
+    }
     pen_thread_join(G.scan_thread);
     G.scan_running = false;
     lnc_set_entries(&G.ui, G.scanned, G.nscanned);

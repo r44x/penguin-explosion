@@ -81,11 +81,14 @@ static bool stamp_path(const char *id, char *out)
     return fs_join(dir, paths_built_dir(), id) && fs_join(out, dir, "demo.stamp");
 }
 
-static int demo_scan(void *user, const char *games_dir, lv_entry *out, int cap)
+static int demo_scan(void *user, const char *games_dir, void (*progress)(void *ctx, float done, const char *what), void *ctx,
+                     lv_entry *out, int cap)
 {
     const demo_set *s = user;
     int n = 0;
     (void)games_dir;
+    (void)progress;
+    (void)ctx;
     for (int i = 0; i < s->count && n < cap; i++, n++) {
         const demo_entry *d = &s->entries[i];
         lv_entry *e = &out[n];

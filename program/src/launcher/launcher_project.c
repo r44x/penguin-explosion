@@ -26,14 +26,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Versions whose play found code the last recompilation missed (the Recompile button). Written by
-   the scan (a worker thread), read by the UI thread. */
-static struct {
-    pen_mutex lock;
-    bool ready;
-    char ids[LV_MAX_ENTRIES][48];
-    int n;
-} hints;
 
 static const char *region_of(const known_title *t)
 {
@@ -100,8 +92,9 @@ static void icon_from_install(const installed_game *ig)
 
 /* Native code that is there and up to date with what an earlier session asked for (the in-game
    menu's rebuild). Code found on the interpreter in play doesn't count: it runs meanwhile, and the
-   Recompile button offers to take it in. */
-static bool has_native_code(const installed_game *ig, size_t *new_hints)
+   in-game menu's recompilation takes it in (the launcher's Recompile button for it went, the user
+   2026-12-06). */
+static bool has_native_code(const installed_game *ig)
 {
     char dir[PEN_PATH_MAX], lib[PEN_PATH_MAX];
 #ifdef _WIN32
@@ -109,9 +102,7 @@ static bool has_native_code(const installed_game *ig, size_t *new_hints)
 #else
     const char *name = "main.so";
 #endif
-    *new_hints = 0;
     if (!fs_join(dir, ig->dir, "recomp")) return false;
-    *new_hints = recomp_new_hint_count(dir);
     return fs_join(lib, dir, name) && fs_is_file(lib) && !recomp_rebuild_requested(dir);
 }
 
@@ -184,12 +175,12 @@ static const char *official_name(const known_title *kt)
     return kt->name;
 }
 
-static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
+static int scan(void *user, const char *games_dir, void (*progress)(void *ctx, float done, const char *what), void *ctx,
+                lv_entry *out, int cap)
 {
     static installed_game inst[32];
     char msg[256];
-    char hint_ids[LV_MAX_ENTRIES][48];
-    int n = 0, ninst = install_list(inst, 32), nhints = 0;
+    int n = 0, ninst = install_list(inst, 32);
     bool keys_missing = false;
     keys_set *keys = NULL;
     count_ctx c;
@@ -198,7 +189,6 @@ static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
     for (int i = 0; i < ninst; i++) {
         const known_title *t = versions_find_title(inst[i].title_id);
         const known_build *b = versions_find(inst[i].title_id, inst[i].version, inst[i].build_id);
-        size_t new_hints;
         lv_entry *e;
         if (!t || !(e = find_or_add(out, &n, cap, inst[i].id))) continue;
         set_release(e, t);
@@ -207,9 +197,7 @@ static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
         snprintf(e->format, sizeof e->format, "%s", inst[i].format);
         e->order = (int)(inst[i].version >> 16);
         e->untested = b && b->support == BUILD_UNTESTED;
-        e->state = has_native_code(&inst[i], &new_hints) ? LV_READY : LV_NOT_RECOMPILED;
-        if (e->state == LV_READY && new_hints > 0 && nhints < LV_MAX_ENTRIES)
-            snprintf(hint_ids[nhints++], sizeof hint_ids[0], "%s", e->id);
+        e->state = has_native_code(&inst[i]) ? LV_READY : LV_NOT_RECOMPILED;
         if (!fs_is_file(e->picture)) icon_from_install(&inst[i]);
     }
 
@@ -220,6 +208,11 @@ static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
     memset(&c, 0, sizeof c);
     snprintf(c.dir, sizeof c.dir, "%s", games_dir);
     if (fs_is_dir(games_dir)) fs_list_dir(games_dir, count_cb, &c);
+    if (c.n && progress) {   /* the dumps' headers and the keys, not whole files: a coarse progress is enough */
+        char what[160];
+        snprintf(what, sizeof what, "Reading %d file%s in the games folder", c.n, c.n == 1 ? "" : "s");
+        progress(ctx, 0.2f, what);
+    }
     if (c.n && (keys = malloc(sizeof *keys)) != NULL && !launcher_load_keys(keys, NULL, games_dir, msg, sizeof msg)) {
         LOGW(SUB_LAUNCHER, "keys: %s", msg);
         keys_missing = true;
@@ -265,10 +258,6 @@ static int scan(void *user, const char *games_dir, lv_entry *out, int cap)
         }
     }
 
-    pen_mutex_lock(&hints.lock);
-    memcpy(hints.ids, hint_ids, sizeof hint_ids);
-    hints.n = nhints;
-    pen_mutex_unlock(&hints.lock);
     return n;
 }
 
@@ -339,31 +328,8 @@ static int play(void *user, const lv_entry *e)
     return launcher_play_title(e->id);
 }
 
-static const char *extra_label(void *user, const lv_entry *e)
-{
-    bool found = false;
-    (void)user;
-    if (e->state != LV_READY) return NULL;
-    pen_mutex_lock(&hints.lock);
-    for (int i = 0; i < hints.n && !found; i++) found = strcmp(hints.ids[i], e->id) == 0;
-    pen_mutex_unlock(&hints.lock);
-    return found ? "Recompile" : NULL;
-}
-
-/* Recompile: the launcher runs prepare again, which takes in the code play found. */
-static bool extra_action(void *user, const lv_entry *e)
-{
-    (void)user;
-    (void)e;
-    return true;
-}
-
 const launcher_provider *launcher_project(void)
 {
-    static const launcher_provider p = {NULL, scan, prepare, play, NULL, extra_label, extra_action};
-    if (!hints.ready) {   /* first called on the main thread, before any scan starts */
-        pen_mutex_init(&hints.lock);
-        hints.ready = true;
-    }
+    static const launcher_provider p = {NULL, scan, prepare, play, NULL, NULL, NULL};
     return &p;
 }

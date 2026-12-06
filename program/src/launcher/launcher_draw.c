@@ -25,6 +25,8 @@
 #define BTN_H 48.0f
 #define PLAY_W 220.0f
 #define DD_W 280.0f
+#define SHELF_FADE 56.0f   /* how far a shelf end fades where cartridges go on past it */
+#define SCAN_BAR_W 360.0f  /* the scan's progress line and bar */
 
 typedef struct {
     lnc *l;
@@ -396,6 +398,38 @@ static void draw_card(dctx *d, int ci, float x, float y, float cw, float ch, flo
     hit(d, LNH_CART, ci, x, y, cw, ch);
 }
 
+/* A copy of the canvas's pixels in [x0, x1) x [y0, y1) (clamped to the canvas), or NULL. */
+static uint8_t *strip_save(const canvas *c, int x0, int x1, int y0, int y1)
+{
+    uint8_t *bg;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > c->w) x1 = c->w;
+    if (y1 > c->h) y1 = c->h;
+    if (x1 <= x0 || y1 <= y0 || !(bg = malloc((size_t)(x1 - x0) * (size_t)(y1 - y0) * 4))) return NULL;
+    for (int y = y0; y < y1; y++)
+        memcpy(bg + (size_t)(y - y0) * (size_t)(x1 - x0) * 4, c->px + ((size_t)y * (size_t)c->w + (size_t)x0) * 4, (size_t)(x1 - x0) * 4);
+    return bg;
+}
+
+/* Mixes the saved background back in across the strip: what was drawn stays whole at the strip's inner
+   side and is gone at its outer side (the right one at x1, else x0). */
+static void strip_fade(canvas *c, const uint8_t *bg, int x0, int x1, int y0, int y1, bool right)
+{
+    int w = x1 - x0, cx0 = x0 < 0 ? 0 : x0, cy0 = y0 < 0 ? 0 : y0;
+    int cx1 = x1 > c->w ? c->w : x1, cy1 = y1 > c->h ? c->h : y1;
+    if (w <= 0) return;
+    for (int x = cx0; x < cx1; x++) {
+        float t = right ? ((float)(x1 - x) - 0.5f) / (float)w : ((float)(x - x0) + 0.5f) / (float)w;
+        int k = (int)(t * t * (3 - 2 * t) * 256 + 0.5f);   /* smoothstep: no hard line where it starts */
+        for (int y = cy0; y < cy1; y++) {
+            uint8_t *p = c->px + ((size_t)y * (size_t)c->w + (size_t)x) * 4;
+            const uint8_t *b = bg + ((size_t)(y - cy0) * (size_t)(cx1 - cx0) + (size_t)(x - cx0)) * 4;
+            for (int ch = 0; ch < 4; ch++) p[ch] = (uint8_t)(b[ch] + (((int)p[ch] - (int)b[ch]) * k / 256));
+        }
+    }
+}
+
 /* Returns the shelf's bottom. */
 static float draw_shelf(dctx *d)
 {
@@ -404,7 +438,15 @@ static float draw_shelf(dctx *d)
     float iw = 0;
     if (l->ncarts == 0) {
         const char *msg = l->scanning ? "Looking for games\xE2\x80\xA6" : "No supported version.";
-        tx(d, UI_FONT_500, 13, PAD + 8, top + PAD + 8, msg, hexa(OVC_MUTED, 1));
+        float y = top + PAD + 8;
+        tx(d, UI_FONT_500, 13, PAD + 8, y, msg, hexa(OVC_MUTED, 1));
+        if (l->scanning && l->scan_text[0]) {   /* what the scan checks now, and how far it is (the user, 2026-12-06) */
+            float bw = SCAN_BAR_W < view - 16 ? SCAN_BAR_W : view - 16;
+            tx_fit(d, UI_FONT_500, 15, PAD + 8, y + 22, bw, l->scan_text, hexa(OVC_TEXT, 1));
+            rr(d, PAD + 8, y + 50, bw, 4, 2, hexa(0xFFFFFF, 0.08f));
+            if (l->scan_progress > 0) rr(d, PAD + 8, y + 50, bw * l->scan_progress, 4, 2, hexa(lnc_state_color(LV_RECOMPILING), 1));
+            return top + PAD + 80;
+        }
         return top + PAD + 40;
     }
     /* every card of the shelf is as wide as the widest needs, each as tall as its picture */
@@ -421,10 +463,11 @@ static float draw_shelf(dctx *d)
     if (cw > view) cw = view;
     total = (float)l->ncarts * cw + (float)(l->ncarts - 1) * 16;
     maxs = total - view > 0 ? total - view : 0;
-    if (l->follow) {
+    if (l->follow) {   /* the selected cartridge in view, clear of a faded end */
         float sx = (float)l->sel * (cw + 16);
-        if (sx < l->shelf_scroll) l->shelf_scroll = sx;
-        if (sx + cw > l->shelf_scroll + view) l->shelf_scroll = sx + cw - view;
+        float lm = l->sel > 0 ? SHELF_FADE : 0, rm = l->sel < l->ncarts - 1 ? SHELF_FADE : 0;
+        if (sx - lm < l->shelf_scroll) l->shelf_scroll = sx - lm;
+        if (sx + cw + rm > l->shelf_scroll + view) l->shelf_scroll = sx + cw + rm - view;
         l->follow = false;
     }
     if (l->shelf_scroll > maxs) l->shelf_scroll = maxs;
@@ -432,6 +475,13 @@ static float draw_shelf(dctx *d)
     {
         /* the focus ring may stand out of the shelf's padding, not out of the window */
         ui_clip saved = canvas_push_clip(d->c, X(PAD - 6), X(top), S(view + 12), S(chmax + 2 * PAD));
+        /* where cartridges go on past an end, they fade out there instead of being cut (the user,
+           2026-12-06): the background under each end is kept, and mixed back in after the cards */
+        int fy0 = (int)X(top), fy1 = (int)(X(top) + S(chmax + 2 * PAD));
+        int lx0 = (int)X(PAD - 6), lx1 = (int)(X(PAD - 6) + S(SHELF_FADE));
+        int rx1 = (int)(X(PAD - 6) + S(view + 12)), rx0 = (int)(X(PAD - 6) + S(view + 12) - S(SHELF_FADE));
+        uint8_t *lbg = l->shelf_scroll > 0.5f ? strip_save(d->c, lx0, lx1, fy0, fy1) : NULL;
+        uint8_t *rbg = l->shelf_scroll < maxs - 0.5f ? strip_save(d->c, rx0, rx1, fy0, fy1) : NULL;
         x = PAD - l->shelf_scroll;
         for (int i = 0; i < l->ncarts; i++, x += cw + 16) {
             const lv_entry *e = &l->entries[l->carts[i].shown];
@@ -442,6 +492,10 @@ static float draw_shelf(dctx *d)
             if (x + cw < 0 || x > d->pw) continue;
             draw_card(d, i, x, top + PAD + (chmax - ch) / 2, cw, ch, iw);
         }
+        if (lbg) strip_fade(d->c, lbg, lx0, lx1, fy0, fy1, false);
+        if (rbg) strip_fade(d->c, rbg, rx0, rx1, fy0, fy1, true);
+        free(lbg);
+        free(rbg);
         canvas_pop_clip(d->c, saved);
     }
     return top + PAD + chmax + PAD;
