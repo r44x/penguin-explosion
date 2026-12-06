@@ -1,0 +1,70 @@
+{
+  "_comment": "The overlay demo and its screenshots: the texts of the PCUP Overlay design's boards. A test fixture only: a project starts from program/overlay.json.",
+  "header": {"initials": "NS", "game": "Prinny 1•2: Exploded and Reloaded", "title": "Penguin Explosion", "pauses": true},
+  "players": {"max": 10, "per_player_prompts": false},
+  "about": {
+    "version": "v1.2.0 · build 4f2c9e1",
+    "licences": "Penguin Explosion (MIT), SDL3 (zlib), TinyCC (LGPL), Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
+    "disclaimer": "Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. Prinny is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo."
+  },
+  "tabs": {
+    "video": [
+      {"builtin": "window_mode", "default": "borderless"},
+      {"builtin": "resolution", "visible_if": null},
+      {"type": "dropdown", "id": "aspect", "label": "Aspect ratio", "ini": "video_aspect", "default": "expand",
+       "choices": [{"label": "Original (4:3)", "value": "original"}, {"label": "Expand", "value": "expand"}, {"label": "Stretch", "value": "stretch"}]},
+      {"builtin": "frame_rate"},
+      {"type": "segmented", "id": "internal_resolution", "label": "Internal resolution", "ini": "video_scale", "default": "4",
+       "choices": [{"label": "1×", "value": "1"}, {"label": "2×", "value": "2"}, {"label": "3×", "value": "3"}, {"label": "4×", "value": "4"}]},
+      {"type": "segmented", "id": "anti_aliasing", "label": "Anti-aliasing", "ini": "video_msaa", "default": "4",
+       "choices": [{"label": "Off", "value": "0"}, {"label": "2×", "value": "2"}, {"label": "4×", "value": "4"}, {"label": "8×", "value": "8"}]},
+      {"builtin": "vsync"}
+    ],
+    "audio": [
+      {"builtin": "master_volume", "default": 80},
+      {"type": "slider", "id": "music", "label": "Music", "ini": "audio_music", "default": 60, "min": 0, "max": 100, "step": 5, "unit": "%", "live": true},
+      {"type": "slider", "id": "sound_effects", "label": "Sound effects", "ini": "audio_sfx", "default": 75, "min": 0, "max": 100, "step": 5, "unit": "%", "live": true},
+      {"type": "slider", "id": "voice", "label": "Voice", "ini": "audio_voice", "default": 90, "min": 0, "max": 100, "step": 5, "unit": "%", "live": true}
+    ],
+    "controls": [
+      {"builtin": "input_device"},
+      {"builtin": "button_prompts"},
+      {"type": "binding", "id": "a", "label": "A button", "key": "Space", "pad": "south"},
+      {"type": "binding", "id": "b", "label": "B button", "key": "Left Shift", "pad": "west"},
+      {"type": "binding", "id": "z", "label": "Z trigger", "key": "Left Ctrl", "pad": "lt"},
+      {"type": "binding", "id": "start", "label": "Start", "key": "Return", "pad": "start"},
+      {"type": "binding", "id": "r", "label": "R button", "key": "C", "pad": "rb"},
+      {"type": "binding", "id": "l", "label": "L button", "key": "Z", "pad": "lb"},
+      {"type": "binding", "id": "stick", "label": "Analog stick", "key": "W,S,A,D", "pad": "stick_l", "stick": true},
+      {"type": "binding", "id": "c_up", "label": "C-Up", "key": "I", "pad": "stick_r_up"},
+      {"type": "binding", "id": "c_down", "label": "C-Down", "key": "K", "pad": "stick_r_down"},
+      {"type": "binding", "id": "c_left", "label": "C-Left", "key": "J", "pad": "stick_r_left"},
+      {"type": "binding", "id": "c_right", "label": "C-Right", "key": "L", "pad": "stick_r_right"}
+    ],
+    "game": [
+      {"type": "dropdown", "id": "language", "label": "Language", "ini": "game_language", "default": "en",
+       "choices": [{"label": "English", "value": "en"}, {"label": "Français", "value": "fr"}, {"label": "Deutsch", "value": "de"},
+                   {"label": "Español", "value": "es"}, {"label": "Italiano", "value": "it"}, {"label": "Português", "value": "pt"}]},
+      {"type": "segmented", "id": "invert_camera", "label": "Invert camera", "ini": "game_invert_camera", "default": "off",
+       "choices": [{"label": "Off", "value": "off"}, {"label": "X", "value": "x"}, {"label": "Y", "value": "y"}, {"label": "Both", "value": "both"}]}
+    ],
+    "saves": [
+      {"builtin": "open_saves"},
+      {"builtin": "save_stats"},
+      {"builtin": "separator"},
+      {"builtin": "export_saves"},
+      {"builtin": "import_saves"}
+    ],
+    "recompilation": [
+      {"builtin": "reset_recompilation"},
+      {"builtin": "separator"},
+      {"builtin": "about"}
+    ],
+    "system": [
+      {"builtin": "resume"},
+      {"builtin": "restart"},
+      {"builtin": "back_to_launcher"},
+      {"builtin": "quit"}
+    ]
+  }
+}

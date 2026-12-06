@@ -17,6 +17,23 @@ static volatile int pick_state;   /* 0 none, 1 open, 2 picked, 3 cancelled */
 static char picked[1024];
 static bool (*event_hook)(void *sdl_event);
 static win_mouse mouse;      /* since the last win_take_mouse */
+/* the canvas window (the launcher): SDL's 2D renderer and its two streaming textures */
+static SDL_Renderer *ren;
+static SDL_Texture *tex, *layer_tex;
+static int tex_w, tex_h, layer_w, layer_h;
+static char capture_path[1024];
+static bool capture_ok;
+
+static void set_icon(void)
+{
+    /* the Prinny icon (resources/penguin.png) */
+    SDL_Surface *icon = SDL_CreateSurfaceFrom(PEN_ICON_SIZE, PEN_ICON_SIZE, SDL_PIXELFORMAT_RGBA32, (void *)pen_icon_rgba,
+                                              PEN_ICON_SIZE * 4);
+    if (icon) {
+        SDL_SetWindowIcon(window, icon);
+        SDL_DestroySurface(icon);
+    }
+}
 
 bool win_open(const char *title, int w, int h, bool debug_gl, char *msg, size_t cap)
 {
@@ -40,14 +57,7 @@ bool win_open(const char *title, int w, int h, bool debug_gl, char *msg, size_t 
         SDL_Quit();
         return false;
     }
-    {   /* the Prinny icon (resources/penguin.png) */
-        SDL_Surface *icon = SDL_CreateSurfaceFrom(PEN_ICON_SIZE, PEN_ICON_SIZE, SDL_PIXELFORMAT_RGBA32, (void *)pen_icon_rgba,
-                                                  PEN_ICON_SIZE * 4);
-        if (icon) {
-            SDL_SetWindowIcon(window, icon);
-            SDL_DestroySurface(icon);
-        }
-    }
+    set_icon();
     context = SDL_GL_CreateContext(window);
     if (!context) {
         snprintf(msg, cap, "OpenGL 4.5 isn't available: %s", SDL_GetError());
@@ -61,9 +71,36 @@ bool win_open(const char *title, int w, int h, bool debug_gl, char *msg, size_t 
     return true;
 }
 
+bool win_open_canvas(const char *title, int w, int h, char *msg, size_t cap)
+{
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        snprintf(msg, cap, "SDL can't start: %s", SDL_GetError());
+        return false;
+    }
+    window = SDL_CreateWindow(title, w, h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                               (getenv("PEN_HIDDEN") ? SDL_WINDOW_HIDDEN : 0));
+    if (window) ren = SDL_CreateRenderer(window, NULL);
+    if (!window || !ren) {
+        snprintf(msg, cap, "can't open the window: %s", SDL_GetError());
+        if (window) SDL_DestroyWindow(window);
+        window = NULL;
+        SDL_Quit();
+        return false;
+    }
+    set_icon();
+    SDL_SetRenderVSync(ren, 1);
+    return true;
+}
+
 void win_close(void)
 {
     input_close();
+    if (tex) SDL_DestroyTexture(tex);
+    if (layer_tex) SDL_DestroyTexture(layer_tex);
+    if (ren) SDL_DestroyRenderer(ren);
+    tex = layer_tex = NULL;
+    tex_w = tex_h = layer_w = layer_h = 0;
+    ren = NULL;
     if (context) SDL_GL_DestroyContext(context);
     if (window) SDL_DestroyWindow(window);
     context = NULL;
@@ -76,15 +113,16 @@ bool win_pump(void)
     SDL_Event e;
     bool open = true;
     while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-            open = false;
-            continue;
-        }
         if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11 && !e.key.repeat) {
             win_set_borderless(window, !win_is_borderless(window));   /* in the overlay too */
             continue;
         }
+        /* the hook first, a close request too: the launcher asks before it closes (it keeps the event) */
         if (event_hook && event_hook(&e)) continue;   /* the overlay's: the game never sees it */
+        if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+            open = false;
+            continue;
+        }
         input_event(&e);
         if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
             /* in the window's pixels, as everything drawn (a high-density display has more than its points) */
@@ -213,7 +251,103 @@ void win_set_shape(int w, int h)
     SDL_SetWindowSize(window, ch * w / h, ch);
 }
 
-void win_set_vsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
+void win_set_vsync(bool on)
+{
+    if (ren) SDL_SetRenderVSync(ren, on ? 1 : 0);
+    else SDL_GL_SetSwapInterval(on ? 1 : 0);
+}
+
+/* ---- the canvas window (the launcher) ---- */
+
+/* A streaming texture of w x h, made again only when the size changes. */
+static SDL_Texture *texture_of(SDL_Texture **t, int *tw, int *th, int w, int h, bool *fresh)
+{
+    if (*t && *tw == w && *th == h) return *t;
+    if (*t) SDL_DestroyTexture(*t);
+    *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);   /* RGBA bytes */
+    *tw = w;
+    *th = h;
+    if (fresh) *fresh = true;
+    return *t;
+}
+
+void win_present_frame(const win_frame *f)
+{
+    int ow, oh;
+    if (!ren) return;
+    SDL_GetCurrentRenderOutputSize(ren, &ow, &oh);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+    SDL_RenderClear(ren);
+    if (f->rgba && f->w > 0 && f->h > 0 && texture_of(&tex, &tex_w, &tex_h, f->w, f->h, NULL)) {
+        float scale = (float)ow / (float)f->w < (float)oh / (float)f->h ? (float)ow / (float)f->w : (float)oh / (float)f->h;
+        SDL_FRect dst;
+        dst.w = (float)f->w * scale;
+        dst.h = (float)f->h * scale;
+        dst.x = ((float)ow - dst.w) / 2;
+        dst.y = ((float)oh - dst.h) / 2;
+        SDL_SetTextureScaleMode(tex, f->smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+        SDL_UpdateTexture(tex, NULL, f->rgba, f->w * 4);
+        SDL_RenderTexture(ren, tex, NULL, &dst);
+    }
+    if (f->dim_a) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, f->dim_r, f->dim_g, f->dim_b, f->dim_a);
+        SDL_RenderFillRect(ren, NULL);
+    }
+    if (f->layer && f->lw > 0 && f->lh > 0) {
+        bool fresh = false;
+        if (texture_of(&layer_tex, &layer_w, &layer_h, f->lw, f->lh, &fresh)) {
+            SDL_FRect dst = {(float)f->lx, (float)f->ly, (float)f->lw, (float)f->lh};
+            if (fresh) {
+                SDL_SetTextureBlendMode(layer_tex, SDL_BLENDMODE_BLEND);   /* straight alpha */
+                SDL_SetTextureScaleMode(layer_tex, SDL_SCALEMODE_NEAREST);
+            }
+            if (fresh || f->layer_changed) SDL_UpdateTexture(layer_tex, NULL, f->layer, f->lw * 4);
+            SDL_RenderTexture(ren, layer_tex, NULL, &dst);
+        }
+    } else if (layer_tex) {
+        SDL_DestroyTexture(layer_tex);
+        layer_tex = NULL;
+    }
+    if (capture_path[0]) {
+        SDL_Surface *shot = SDL_RenderReadPixels(ren, NULL);
+        capture_ok = shot && SDL_SaveBMP(shot, capture_path);
+        SDL_DestroySurface(shot);
+        capture_path[0] = 0;
+    }
+    SDL_RenderPresent(ren);
+}
+
+void win_capture_next(const char *path)
+{
+    snprintf(capture_path, sizeof capture_path, "%s", path);
+    capture_ok = false;
+}
+
+bool win_capture_ok(void) { return capture_ok; }
+
+float win_display_scale(void)
+{
+    float s = window ? SDL_GetWindowDisplayScale(window) : 1.0f;
+    return s > 0 ? s : 1.0f;
+}
+
+float win_pixel_density(void)
+{
+    float d = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
+    return d > 0 ? d : 1.0f;
+}
+
+void win_set_size(int w, int h, int min_w, int min_h)
+{
+    if (!window) return;
+    SDL_SetWindowMinimumSize(window, min_w, min_h);
+    if (!win_fullscreen()) {
+        SDL_SetWindowSize(window, w, h);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    }
+}
 
 int win_refresh_rate(void)
 {

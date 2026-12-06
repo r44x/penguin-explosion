@@ -797,6 +797,12 @@ void overlay_nav(overlay *o, int nav)
 {
     if (!o->open || o->rebind) return;   /* a waiting binding ends by its countdown only */
     o->dirty = true;
+    /* after a click the ring is hidden: the first arrow only shows where the focus is */
+    if (!o->ring) {
+        o->ring = true;
+        if (!o->editing && !o->dd_open && (nav == OVN_LEFT || nav == OVN_RIGHT || nav == OVN_UP || nav == OVN_DOWN))
+            return;
+    }
     if (o->editing) {
         if (nav == OVN_OK || nav == OVN_BACK) end_edit(o, nav == OVN_OK);
         return;
@@ -899,28 +905,41 @@ void overlay_mouse_move(overlay *o, float x, float y)
     if (o->drag_vis >= 0) { drag_slider(o, x); return; }
     if (o->rebind || o->editing) return;
     t = hit_at(o, x, y);
-    if (!t) return;
-    if (o->dlg) {
-        if (t->kind == HIT_DIALOG_BUTTON && t->a != o->dlg_focus) { o->dlg_focus = t->a; o->dirty = true; }
-        return;
-    }
-    if (o->dd_open) {
-        if (t->kind == HIT_DD_ITEM && t->a != o->dd_sel) { o->dd_sel = t->a; o->dirty = true; }
-        return;
-    }
-    switch (t->kind) {
-    case HIT_ROW: case HIT_SEGMENT: case HIT_DROPDOWN: case HIT_SLIDER: case HIT_TOGGLE: case HIT_BIND: case HIT_BUTTON:
-    case HIT_TEXT:
-        if (ov_vis_focusable(o, t->a) && (t->a != o->focus || o->zone != 0)) {
-            o->focus = t->a;
-            o->zone = 0;
+    /* what's under the mouse gets a brighter background; the focus (the ring) moves only with a
+       click or a key (the user, 2026-12-06) */
+    {
+        int kind = t ? t->kind : -1, a = t ? t->a : 0;
+        if (kind != o->hover_kind || a != o->hover_a) {
+            o->hover_kind = kind;
+            o->hover_a = a;
             o->dirty = true;
         }
-        if (t->kind == HIT_BIND && t->b != o->col) { o->col = t->b; o->dirty = true; }
-        break;
-    default:
-        break;
     }
+    /* an open list's highlight is its own hover */
+    if (t && o->dd_open && !o->dlg && t->kind == HIT_DD_ITEM && t->a != o->dd_sel) {
+        o->dd_sel = t->a;
+        o->dirty = true;
+    }
+}
+
+static bool row_hit(int kind)
+{
+    switch (kind) {
+    case HIT_ROW: case HIT_SEGMENT: case HIT_DROPDOWN: case HIT_SLIDER: case HIT_TOGGLE: case HIT_BIND:
+    case HIT_BUTTON: case HIT_TEXT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool ov_hovered(const overlay *o, int kind, int a)
+{
+    if (o->rebind || o->editing || o->drag_vis >= 0) return false;
+    if (o->hover_a != a) return false;
+    if (kind == HIT_ROW ? !row_hit(o->hover_kind) : o->hover_kind != kind) return false;
+    if (o->dlg) return kind == HIT_DIALOG_BUTTON;   /* under the dialog, only its buttons */
+    return !o->dd_open || kind == HIT_DD_ITEM;
 }
 
 void overlay_mouse_button(overlay *o, float x, float y, bool down)
@@ -937,6 +956,7 @@ void overlay_mouse_button(overlay *o, float x, float y, bool down)
     if (o->rebind) return;
     t = hit_at(o, x, y);
     o->dirty = true;
+    o->ring = false;   /* a click hides the focus ring until a key or a pad */
     if (o->editing) {
         end_edit(o, true);   /* a click elsewhere keeps what was typed */
         if (t && t->kind == HIT_TEXT && t->a == o->ed_vis) return;
@@ -1026,6 +1046,8 @@ void overlay_init(overlay *o, const ov_def *def, const ov_host *host, config *cf
 {
     memset(o, 0, sizeof *o);
     o->def = def;
+    o->hover_kind = -1;
+    o->ring = true;   /* opened with F1 or L3+R3 */
     if (host) o->host = *host;
     o->cfg = cfg;
     o->players = atoi(config_get(cfg, "players", "1"));

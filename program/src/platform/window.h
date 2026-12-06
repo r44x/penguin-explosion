@@ -4,10 +4,37 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 typedef void (*win_glproc)(void);
 
 bool win_open(const char *title, int w, int h, bool debug_gl, char *msg, size_t cap);
+/* The launcher's window (the template's launcher_gui.c): SDL's 2D renderer instead of OpenGL, showing
+   RGBA pictures through win_present_frame. One window at a time, opened by one of the two. */
+bool win_open_canvas(const char *title, int w, int h, char *msg, size_t cap);
+
+/* A frame in layers, for the canvas window: the picture scaled to fit, a dim over the whole window,
+   and a straight-alpha layer shown 1:1 at (lx, ly) in window pixels, uploaded only when
+   layer_changed (the template's window.h). */
+typedef struct {
+    const uint8_t *rgba;   /* NULL: black */
+    int w, h;
+    bool smooth;
+    uint8_t dim_r, dim_g, dim_b, dim_a;   /* dim_a 0: none */
+    const uint8_t *layer;  /* NULL: none */
+    int lx, ly, lw, lh;
+    bool layer_changed;
+} win_frame;
+void win_present_frame(const win_frame *f);
+/* Saves the next frame shown (canvas window) to a BMP file; win_capture_ok() says whether it worked. */
+void win_capture_next(const char *path);
+bool win_capture_ok(void);
+/* How much bigger than at 100% the display wants things drawn (1.5 at 150%), and the window's pixels
+   per window unit (2 on a Retina display, 1 on Windows). */
+float win_display_scale(void);
+float win_pixel_density(void);
+/* The window's size and its smallest, in window units; centred (kept as is in full screen). */
+void win_set_size(int w, int h, int min_w, int min_h);
 void win_close(void);
 /* Handles pending events; false once the user closed the window. */
 bool win_pump(void);

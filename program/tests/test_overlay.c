@@ -179,6 +179,46 @@ static void test_drawing(void)
     ov_def_free(&d);
 }
 
+/* The mouse: hover brightens a row and never moves the focus; a click hides the focus ring, which comes
+   back with the first key or pad press. */
+static void test_mouse(void)
+{
+    ov_def d;
+    config c;
+    overlay o;
+    canvas cv;
+    int f, hovered = 0;
+    open_overlay(&o, &d, &c);
+    CHECK(canvas_init(&cv, 1920, 1080));
+    overlay_goto(&o, OV_TAB_VIDEO, 0, NULL);
+    CHECK(o.ring);
+    overlay_draw(&o, &cv);
+    f = o.focus;
+    for (int k = 0; k < o.nhits; k++)
+        if (o.hits[k].kind == HIT_ROW && o.hits[k].a != f && ov_vis_focusable(&o, o.hits[k].a)) {
+            overlay_mouse_move(&o, o.hits[k].x + 2, o.hits[k].y + 2);
+            CHECK(o.focus == f && ov_hovered(&o, HIT_ROW, o.hits[k].a));
+            hovered = 1;
+            break;
+        }
+    CHECK(hovered);
+    for (int k = 0; k < o.nhits; k++)
+        if (o.hits[k].kind == HIT_TAB && o.hits[k].a == OV_TAB_GAME) {
+            overlay_mouse_button(&o, o.hits[k].x + 2, o.hits[k].y + 2, true);
+            break;
+        }
+    CHECK(o.tab == OV_TAB_GAME && !o.ring);
+    f = o.focus;
+    overlay_nav(&o, OVN_DOWN);
+    CHECK(o.ring && o.focus == f);   /* the first press only shows the ring */
+    overlay_nav(&o, OVN_DOWN);
+    CHECK(o.focus != f);
+    canvas_free(&cv);
+    overlay_free(&o);
+    config_free(&c);
+    ov_def_free(&d);
+}
+
 static void test_settings(void)
 {
     config c;
@@ -275,6 +315,7 @@ int main(void)
     test_definition();
     test_rows();
     test_drawing();
+    test_mouse();
     test_settings();
     test_choice_page();
     TEST_DONE();

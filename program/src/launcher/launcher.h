@@ -39,6 +39,15 @@ bool launcher_spawn_self(void);
    folder), its output in log_path, and waits. Returns its exit code (-1 if it couldn't start). */
 int launcher_run_cli(const char *const *args, int nargs, const char *log_path);
 
+/* The command line the program started with (NULL-terminated): the template launcher starts itself
+   again with it (Restart, recompiling in a child process, playing). */
+void launcher_remember_argv(int argc, char **argv);
+const char *const *launcher_argv(void);
+/* Recompiles an installed version (penguin-tcc), as "recompile <id>" does. Returns the exit code. */
+int launcher_recompile(const char *id);
+/* penguin --cli launcher-shot: a picture of the launcher without a window (launcher_shot.c). */
+int launcher_shot(int argc, char **argv);
+
 /* argv here starts after "--cli". Returns the process exit code. */
 int launcher_cli(int argc, char **argv);
 

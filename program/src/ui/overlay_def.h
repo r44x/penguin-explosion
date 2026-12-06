@@ -18,6 +18,8 @@ enum { OVS_NORMAL, OVS_PRIMARY, OVS_DANGER };                         /* action 
 enum { OVI_TEXT, OVI_STATS, OVI_ABOUT };                              /* info row kinds */
 
 #define OV_MAX_PLAYERS 16
+#define OV_LNC_FACTS 6
+#define OV_LNC_ACTIONS 4
 
 typedef struct {
     char label[64];
@@ -27,6 +29,7 @@ typedef struct {
 typedef struct {
     int type, tab;
     char id[48];
+    char builtin[24];          /* the built-in row it starts from ("window_mode"), "" for the project's own */
     char label[96];
     char sub[192];             /* the grey second line */
     char sub_source[32];       /* or a runtime text for it ("save_folder") */
@@ -64,6 +67,14 @@ typedef struct {
     int max_players;
     bool per_player_prompts;
     char version[128], licences[512], disclaimer[1024];
+    /* the launcher section (docs/LAUNCHER.md): the facts a version's details show, and the overlay rows
+       (dropdown or segmented) offered next to Play, which share the overlay's settings */
+    char lnc_facts[OV_LNC_FACTS][24];
+    int lnc_nfacts;
+    char lnc_actions[OV_LNC_ACTIONS][48];
+    int lnc_nactions;
+    char lnc_console[48];      /* the console's name, on the launcher's drawn picture tiles */
+    char lnc_title[128];       /* the game's full title on the generic cartridge ("" : header.game) */
     ov_row *rows;              /* in tab order, then the order written */
     int nrows;
     int tab_first[OV_TABS], tab_count[OV_TABS];
@@ -77,6 +88,10 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
 void ov_def_free(ov_def *d);
 
 const ov_row *ov_def_row(const ov_def *d, int tab, int i);   /* the tab's i-th row */
+const ov_row *ov_def_find_id(const ov_def *d, const char *id);   /* a row by its id, or NULL */
+/* The Window mode row (builtin "window_mode"), whatever key and values the project keeps it under:
+   its first choice is windowed, its last full screen. NULL when the project has none. */
+const ov_row *ov_def_window_mode(const ov_def *d);
 /* The row behind a setting key (per-player keys "p<N>_..." too), or NULL. */
 const ov_row *ov_def_find_ini(const ov_def *d, const char *ini, int *player);
 

@@ -100,6 +100,8 @@ typedef struct {
 
     float mx, my;
     bool mdown;
+    int hover_kind, hover_a; /* what the mouse is over (a HIT_*, -1 nothing): a brighter background, never the ring */
+    bool ring;               /* the focus ring shown: after a key or a pad, never after a click */
     int drag_vis;            /* a slider being dragged, -1 if none */
     float drag_x, drag_w;    /* its rail */
 

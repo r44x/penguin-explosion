@@ -153,8 +153,10 @@ static void rr_cover(canvas *c, float x, float y, float w, float h, float r, spa
         bool corner_row = (float)py < y + r + 1 || (float)py + 1 > y + h - r - 1;
         int lz = corner_row ? mini(x1, (int)floorf(x) + rz) : x0;
         int rzs = corner_row ? maxi(lz, (int)ceilf(x + w) - rz) : x1;
-        /* the whole pixels between the edges, when the row is whole too */
-        int fx0 = maxi(lz, (int)ceilf(x)), fx1 = mini(rzs, (int)floorf(x + w));
+        /* the whole pixels between the edges, when the row is whole too, inside the clip: on a corner
+           row rzs comes from the shape alone, and a run past the canvas's right edge would wrap into
+           the next row (a status pill cut by the window's edge left a bar at the left) */
+        int fx0 = maxi(maxi(lz, x0), (int)ceilf(x)), fx1 = mini(mini(rzs, x1), (int)floorf(x + w));
         if (!solid || vy < 1 || fx1 <= fx0) fx0 = fx1 = x1;
         for (int px = x0; px < x1; px++) {
             float cov;

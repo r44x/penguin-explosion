@@ -105,7 +105,7 @@ static ui_clip clip(dctx *d, float x, float y, float w, float h)
 }
 
 /* A button: h tall, the label (Inter Tight 600 13) 14 in from each side. */
-enum { BTN_NORMAL, BTN_PRIMARY, BTN_DANGER, BTN_DIALOG_PRIMARY, BTN_DIALOG_DANGER };
+enum { BTN_NORMAL, BTN_PRIMARY, BTN_DANGER, BTN_DIALOG_PRIMARY, BTN_DIALOG_DANGER, BTN_HOVER = 0x100 };
 
 static float button_w(const dctx *d, const char *label) { return tw(d, UI_FONT_600, 13, label) + 28; }
 
@@ -113,7 +113,7 @@ static void button(dctx *d, float x, float y, float h, const char *label, int st
 {
     float w = button_w(d, label);
     ui_color bg, fg;
-    switch (style) {
+    switch (style & ~BTN_HOVER) {
     case BTN_PRIMARY: bg = hexa(OVC_ACCENT, alpha); fg = hexa(0xFFFFFF, alpha); break;
     case BTN_DANGER: bg = hexa(OVC_DANGER, 0.12f * alpha); fg = hexa(OVC_DANGER_TEXT, alpha); break;
     /* a confirmation's purple button is the subdued accent of the chosen player chip, so the
@@ -123,6 +123,7 @@ static void button(dctx *d, float x, float y, float h, const char *label, int st
     default: bg = hexa(0xFFFFFF, 0.06f * alpha); fg = hexa(OVC_TEXT, alpha); break;
     }
     rr(d, x, y, w, h, 8, bg);
+    if (style & BTN_HOVER) rr(d, x, y, w, h, 8, hexa(0xFFFFFF, 0.07f * alpha));   /* under the label */
     tx(d, UI_FONT_600, 13, x + 14, y + (h - 15.6f) / 2, label, fg);
 }
 
@@ -178,11 +179,13 @@ static void draw_header(dctx *d)
     else tx_fit(d, UI_TITLE_600, 28, nx, 40, cx - 16 - nx, def->title, hexa(OVC_TEXT, 1));
 
     /* close */
-    rr(d, cx, cy, cs, cs, cp ? 8.0f : 10.0f, hexa(0xFFFFFF, 0.06f));
     {
+        bool hover = ov_hovered(o, HIT_CLOSE, 0);
         float mx = cx + cs / 2, my = cy + cs / 2, h = 4.2f;
-        canvas_line(d->c, X(mx - h), Y(my - h), X(mx + h), Y(my + h), S(1.6f), hexa(OVC_MUTED, 1));
-        canvas_line(d->c, X(mx - h), Y(my + h), X(mx + h), Y(my - h), S(1.6f), hexa(OVC_MUTED, 1));
+        ui_color xc = hexa(hover ? OVC_TEXT : OVC_MUTED, 1);
+        rr(d, cx, cy, cs, cs, cp ? 8.0f : 10.0f, hexa(0xFFFFFF, hover ? 0.12f : 0.06f));
+        canvas_line(d->c, X(mx - h), Y(my - h), X(mx + h), Y(my + h), S(1.6f), xc);
+        canvas_line(d->c, X(mx - h), Y(my + h), X(mx + h), Y(my - h), S(1.6f), xc);
     }
     hit(d, HIT_CLOSE, 0, 0, cx, cy, cs, cs);
 }
@@ -478,7 +481,7 @@ static void draw_item(dctx *d, int i, float x, float y, float w, float h)
 {
     overlay *o = d->o;
     const ov_row *r = ov_vis_row(o, i);
-    bool focused = i == o->focus && o->zone == 0 && ov_vis_focusable(o, i);
+    bool focused = i == o->focus && o->zone == 0 && ov_vis_focusable(o, i) && o->ring;   /* shown after a key or a pad */
     bool dis = ov_vis_disabled(o, i);
     float alpha = dis ? 0.4f : 1, right = x + w - 8, left;
     int p = r && r->per_player ? o->player : 0;
@@ -489,10 +492,9 @@ static void draw_item(dctx *d, int i, float x, float y, float w, float h)
 
     if (r && r->type == OVR_SEPARATOR) { rr(d, x, y + 4, w, 1, 0, hexa(0xFFFFFF, 0.08f)); return; }
     if (r && r->type == OVR_INFO) { draw_info(d, r, x, y, w); return; }
-    if (focused) {
-        rr(d, x, y, w, h, 12, hexa(0xFFFFFF, 0.045f));
-        rr_in(d, x, y, w, h, 12, 2, hexa(OVC_ACCENT, 0.7f));
-    }
+    if (focused || (ov_hovered(o, HIT_ROW, i) && ov_vis_focusable(o, i)))
+        rr(d, x, y, w, h, 12, hexa(0xFFFFFF, 0.045f));   /* hover: the background only */
+    if (focused) rr_in(d, x, y, w, h, 12, 2, hexa(OVC_ACCENT, 0.7f));
     hit(d, HIT_ROW, i, 0, x, y, w, h);
 
     if (!r) {   /* "Remove player" */
@@ -580,7 +582,7 @@ static void draw_strip(dctx *d, float x0, float y, float w)
         d->hx1 = x0 + w;
         for (int p = 0; p <= n; p++) {
             float cx = x0 + xs[p] - o->strip_scroll;
-            bool focus = o->zone == 1 && o->strip_focus == p;
+            bool focus = o->zone == 1 && o->strip_focus == p && o->ring;
             if (p == n) {
                 if (!can_add) break;
                 canvas_round_rect_outline_dashed(d->c, X(cx), Y(y), S(ws[p]), S(32), S(8), S(2), S(4), hexa(0xFFFFFF, 0.14f));
@@ -819,11 +821,13 @@ static void draw_dialog(dctx *d)
     cw = button_w(d, "Cancel");
     kx = dx + dw - 20 - kw;
     cx = kx - 8 - cw;
-    button(d, cx, dy + by, 40, "Cancel", BTN_NORMAL, 1);
-    button(d, kx, dy + by, 40, o->dlg_button, o->dlg_danger ? BTN_DIALOG_DANGER : BTN_DIALOG_PRIMARY, 1);
+    button(d, cx, dy + by, 40, "Cancel", BTN_NORMAL | (ov_hovered(o, HIT_DIALOG_BUTTON, 0) ? BTN_HOVER : 0), 1);
+    button(d, kx, dy + by, 40, o->dlg_button,
+           (o->dlg_danger ? BTN_DIALOG_DANGER : BTN_DIALOG_PRIMARY) | (ov_hovered(o, HIT_DIALOG_BUTTON, 1) ? BTN_HOVER : 0), 1);
     /* focus is a ring 2 px out from the button, as on the player chips */
-    canvas_round_rect_stroke_outer(d->c, X((o->dlg_focus ? kx : cx) - 2), Y(dy + by - 2), S((o->dlg_focus ? kw : cw) + 4), S(44),
-                                   S(10), S(2), hexa(OVC_ACCENT_SOFT, 1));
+    if (o->ring)
+        canvas_round_rect_stroke_outer(d->c, X((o->dlg_focus ? kx : cx) - 2), Y(dy + by - 2), S((o->dlg_focus ? kw : cw) + 4), S(44),
+                                       S(10), S(2), hexa(OVC_ACCENT_SOFT, 1));
     hit(d, HIT_DIALOG_BUTTON, 0, 0, cx, dy + by, cw, 40);
     hit(d, HIT_DIALOG_BUTTON, 1, 0, kx, dy + by, kw, 40);
 }

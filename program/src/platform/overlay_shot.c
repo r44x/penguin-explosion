@@ -96,7 +96,8 @@ static void usage(void)
            "  --confirm <row id>  opens its confirmation\n"
            "  --dropdown <row id> opens a dropdown; --rebind <row id>:<0|1> waits for a binding\n"
            "  --set key=value     a setting, as in the ini (repeatable)\n"
-           "  --bg RRGGBB         the game's picture behind (default 1a1d24)\n");
+           "  --bg RRGGBB         the game's picture behind (default 1a1d24)\n"
+           "  --mouse <x>,<y>     the mouse over that pixel (hover)\n");
 }
 
 int ovs_run(const char *json, size_t len, const ovs_fixture *fx, int argc, char **argv)
@@ -104,6 +105,7 @@ int ovs_run(const char *json, size_t len, const ovs_fixture *fx, int argc, char 
     int w = 1920, h = 1080, tab = 0, family = UIP_FAMILY_KEYBOARD, player = 0, rc = 1;
     const char *out = NULL, *focus = NULL, *confirm = NULL, *dropdown = NULL, *rebind = NULL;
     unsigned bg = 0x1A1D24;
+    float mx = -1, my = -1;
     char err[256];
     ov_def def;
     config cfg;
@@ -128,6 +130,9 @@ int ovs_run(const char *json, size_t len, const ovs_fixture *fx, int argc, char 
         else if (strcmp(a, "--player") == 0) player = atoi(v) - 1;
         else if (strcmp(a, "--players") == 0) config_set(&cfg, "players", v);
         else if (strcmp(a, "--bg") == 0) bg = (unsigned)strtoul(v, NULL, 16);
+        else if (strcmp(a, "--mouse") == 0) {
+            if (sscanf(v, "%f,%f", &mx, &my) != 2) { fprintf(stderr, "--mouse x,y\n"); config_free(&cfg); return 2; }
+        }
         else if (strcmp(a, "--device") == 0) {
             if ((family = uip_family_from_id(v)) < 0) { fprintf(stderr, "unknown device %s\n", v); config_free(&cfg); return 2; }
         } else if (strcmp(a, "--tab") == 0) {
@@ -176,6 +181,11 @@ int ovs_run(const char *json, size_t len, const ovs_fixture *fx, int argc, char 
     if (!canvas_init(&c, w, h)) { fprintf(stderr, "out of memory\n"); goto done; }
     canvas_clear(&c, ui_hex(bg, 1));
     overlay_draw(&o, &c);
+    if (mx >= 0) {   /* the hit areas come from a first drawing */
+        overlay_mouse_move(&o, mx, my);
+        canvas_clear(&c, ui_hex(bg, 1));
+        overlay_draw(&o, &c);
+    }
     surf = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_ABGR8888, c.px, w * 4);   /* RGBA bytes */
     if (surf && SDL_SavePNG(surf, out)) {
         printf("%s: %dx%d, %s layout\n", out, w, h, o.compact ? "compact" : "full");

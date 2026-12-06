@@ -66,6 +66,6 @@ Building, the command line and the code layout are in [program/docs/DEVELOPMENT.
 
 ## Licence
 
-Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), the fonts Lato, Inter Tight, Space Grotesk and JetBrains Mono (SIL Open Font License 1.1), and Kenney's Input Prompts (CC0). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
+Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), the fonts Inter Tight, Space Grotesk and JetBrains Mono (SIL Open Font License 1.1), and Kenney's Input Prompts (CC0). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
 
 Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. *Prinny* is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo.

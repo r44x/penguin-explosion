@@ -3,9 +3,10 @@
   "players": {"max": 1, "per_player_prompts": false},
   "about": {
     "version": "",
-    "licences": "Penguin Explosion (MIT), SDL3 (zlib), TinyCC (LGPL), Lato, Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
+    "licences": "Penguin Explosion (MIT), SDL3 (zlib), TinyCC (LGPL), Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
     "disclaimer": "Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. Prinny is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo."
   },
+  "launcher": {"console": "Nintendo Switch", "facts": ["format", "version", "region", "native_code"], "actions": ["docked"]},
   "tabs": {
     "video": [
       {"builtin": "window_mode", "id": "fullscreen", "ini": "video_fullscreen", "default": "0",

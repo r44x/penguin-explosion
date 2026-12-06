@@ -77,8 +77,8 @@ Penguin Explosion reads your dump with your keys, finds the games' ARM code, tur
 games/          your dumps and prod.keys (not committed)
 builds/         penguin, penguin-cli, penguin-tcc (built here, shipped as releases, not committed)
 recompiled/     installed and recompiled games, settings, saves, logs, the deep test (not committed)
-libs/           external code: SDL3 and TinyCC (git submodules), the fonts (Lato; the overlay's
-                Inter Tight, Space Grotesk, JetBrains Mono) and Kenney's input prompts
+libs/           external code: SDL3 and TinyCC (git submodules), the fonts (Inter Tight, Space
+                Grotesk, JetBrains Mono) and Kenney's input prompts
 program/        Penguin Explosion itself: CMakeLists.txt, src/, tests/, scripts/, docs/, packaging/
 rebuild.bat     Windows: build, test and start
 ```
@@ -103,4 +103,4 @@ launcher        launcher, settings, the save-slot page, command line
 
 ## Licences
 
-Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL 2.1). TinyCC is built unchanged as a separate program, `penguin-tcc`, and must never be linked into Penguin Explosion. The launcher font is [Lato](https://www.latofonts.com/) Bold (SIL Open Font License 1.1, see `libs/lato/`); the in-game overlay's are Inter Tight, Space Grotesk and JetBrains Mono (SIL OFL 1.1, `libs/fonts/`), and its button pictures are [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (CC0, `libs/kenney/`). Each package carries these licences and `THIRD-PARTY.txt`, with the SDL3 tag and TinyCC commit it was built from.
+Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL 2.1). TinyCC is built unchanged as a separate program, `penguin-tcc`, and must never be linked into Penguin Explosion. The launcher's and the in-game overlay's fonts are Inter Tight, Space Grotesk and JetBrains Mono (SIL OFL 1.1, `libs/fonts/`), and its button pictures are [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (CC0, `libs/kenney/`). Each package carries these licences and `THIRD-PARTY.txt`, with the SDL3 tag and TinyCC commit it was built from.

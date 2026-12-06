@@ -12,6 +12,7 @@
 #include "games/versions.h"
 #include "recomp/recomp.h"
 #include "launcher/choice_page.h"
+#include "launcher/launcher_ui.h"
 #include "launcher/settings.h"
 #include "platform/overlay_host.h"
 #include "ui/ui_prompts.h"
@@ -2347,6 +2348,98 @@ static int cmd_maxwell(const cli_opts *o)
     return 0;
 }
 
+/* ---- the launcher's versions (launcher_project.c): list, prepare one, recompile ---- */
+
+static const char *const *saved_argv;
+
+void launcher_remember_argv(int argc, char **argv)
+{
+    (void)argc;
+    saved_argv = (const char *const *)argv;   /* argv[argc] is NULL, as C promises */
+}
+
+const char *const *launcher_argv(void) { return saved_argv; }
+
+int launcher_recompile(const char *id)
+{
+    installed_game ig;
+    launcher_play_opts po = {0, false, false, false, false, true, 0};
+    if (!install_find(id, &ig)) {
+        fprintf(stderr, "%s isn't copied out of its dump yet\n", id);
+        return 1;
+    }
+    return boot_installed(&ig, &po);
+}
+
+static int scan_versions(const char *folder, lv_entry *out, int cap)
+{
+    const launcher_provider *p = launcher_provider_active();
+    char dir[PEN_PATH_MAX];
+    launcher_games_dir(folder, dir, sizeof dir);
+    return p->scan ? p->scan(p->user, dir, out, cap) : 0;
+}
+
+static int list_versions(const char *folder)
+{
+    static lv_entry e[LV_MAX_ENTRIES];
+    int n = scan_versions(folder, e, LV_MAX_ENTRIES);
+    for (int i = 0; i < n; i++)
+        printf("%-24s %s %s (%s, %s): %s%s%s%s\n", e[i].id, e[i].name, e[i].version, e[i].format, e[i].region,
+               lnc_state_label(e[i].state), e[i].untested ? ", untested" : "", e[i].problem[0] ? " - " : "", e[i].problem);
+    if (!n) printf("no supported versions\n");
+    return 0;
+}
+
+typedef struct { const char *status; } prep_ctx;
+
+/* The launcher reads this file while it waits: "<0..1><TAB><what>". Also printed for a person. */
+static void prep_progress(void *ctx, float done, const char *what)
+{
+    prep_ctx *c = ctx;
+    printf("  %3d%%  %s\n", (int)(done * 100 + 0.5f), what ? what : "");
+    fflush(stdout);
+    if (c->status) {
+        FILE *f = fs_open(c->status, "wb");
+        if (f) {
+            fprintf(f, "%.3f\t%s\n", (double)done, what ? what : "");
+            fclose(f);
+        }
+    }
+}
+
+/* prepare <version id> [--status <file>]: the launcher's Recompile (copy out of the dump if needed,
+   then recompile). Exit codes: 0 done, 1 failed, 3 no such version or it can't be recompiled. */
+static int prepare_version(int argc, char **argv)
+{
+    static lv_entry e[LV_MAX_ENTRIES];
+    const launcher_provider *p = launcher_provider_active();
+    const char *id = NULL;
+    prep_ctx ctx = {NULL};
+    int n;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--status") == 0 && i + 1 < argc) ctx.status = argv[++i];
+        else if (argv[i][0] != '-') id = argv[i];
+    }
+    n = scan_versions(NULL, e, LV_MAX_ENTRIES);
+    for (int i = 0; i < n; i++) {
+        char err[256] = "";
+        if (!id || strcmp(e[i].id, id) != 0) continue;
+        if (e[i].state == LV_NOT_FOUND || e[i].state == LV_CANT_RECOMPILE) {
+            fprintf(stderr, "%s: %s\n", e[i].id, e[i].problem[0] ? e[i].problem : lnc_state_label(e[i].state));
+            return 3;
+        }
+        printf("recompiling %s (%s %s)\n", e[i].id, e[i].name, e[i].version);
+        if (!p->prepare || !p->prepare(p->user, &e[i], prep_progress, &ctx, err, sizeof err)) {
+            fprintf(stderr, "%s: %s\n", e[i].id, err[0] ? err : "failed");
+            LOGE(SUB_LAUNCHER, "prepare %s: %s", e[i].id, err[0] ? err : "failed");
+            return 1;
+        }
+        return 0;
+    }
+    fprintf(stderr, "no version \"%s\"\n", id ? id : "");
+    return 3;
+}
+
 static void help(void)
 {
     printf("penguin --cli <command> [options]\n\n"
@@ -2364,6 +2457,9 @@ static void help(void)
            "  prepare --prinny1=<dump> [--prinny1-update=<nsp>] [--prinny2=<dump> [--prinny2-update=<nsp>]]\n"
            "                         [--keys=<prod.keys>] [--title-keys=<title.keys>]\n"
            "                         set the games up from those files: copy and recompile (RecompLauncher's setup step)\n"
+           "  prepare <version id> [--status <file>]   the launcher's Recompile: copy out of the dump if needed, then recompile\n"
+           "  launcher-list [folder] the supported versions and their state, as the launcher shows them\n"
+           "  launcher-shot ...      a PNG of the launcher (launcher-shot --help)\n"
            "  help                   this text\n\n"
            "options:\n"
            "  --keys <file>, --keys=<file>  the prod.keys to use (default: games folder, then the data folder)\n"
@@ -2381,6 +2477,10 @@ int launcher_cli(int argc, char **argv)
 {
     cli_opts o;
     const char *cmd = argc > 0 ? argv[0] : "help";
+    /* the template launcher's commands (their own options) */
+    if (strcmp(cmd, "launcher-shot") == 0) return launcher_shot(argc - 1, argv + 1);
+    if (strcmp(cmd, "launcher-list") == 0) return list_versions(argc > 1 ? argv[1] : NULL);
+    if (strcmp(cmd, "prepare") == 0 && argc > 1 && argv[1][0] != '-') return prepare_version(argc, argv);
     if (!parse_opts(argc - 1, argv + 1, &o))
         return 2;
     if (strcmp(cmd, "scan") == 0) return cmd_scan(&o);

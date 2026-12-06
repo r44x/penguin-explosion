@@ -39,6 +39,7 @@ static void usage(void)
            "  --data <folder>     keep settings, logs and built games in that folder (default: the\n"
            "                      RECOMPLAUNCHER_DATA variable, when set; it wins over --portable)\n"
            "  --play=<game>       play prinny1 or prinny2 as `--cli prepare` set it up, without the launcher\n"
+           "                      (or a version by its id, as the launcher does: --play <id>)\n"
            "  --trace=<list>      detailed logs: core,files,launcher,cpu,gpu,audio,input,hos,ipc,all\n"
            "  --verbose           debug-level logging\n",
            PEN_VERSION_STRING);
@@ -60,6 +61,7 @@ int main(int argc, char **argv)
         else if (strncmp(argv[i], "--data=", 7) == 0) data = argv[i] + 7;
         else if (strncmp(argv[i], "--trace=", 8) == 0) traces = argv[i] + 8;
         else if (strncmp(argv[i], "--play=", 7) == 0) play = argv[i] + 7;
+        else if (strcmp(argv[i], "--play") == 0 && i + 1 < argc) play = argv[++i];   /* the launcher's: --play <version id> */
         else if (strcmp(argv[i], "--from-launcher") == 0) launcher_set_from_launcher(true);   /* Restart from a game our launcher started */
         else if (strcmp(argv[i], "--cli") == 0) { cli = true; cli_index = i + 1; break; }
         else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -73,6 +75,7 @@ int main(int argc, char **argv)
     }
 
     launcher_remember_args(portable, data);
+    launcher_remember_argv(argc, argv);
     if (!paths_init(portable, data)) {
         fprintf(stderr, "could not create the data folder\n");
         return 1;

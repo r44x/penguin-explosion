@@ -186,6 +186,50 @@ static bool check_row(const ov_row *r, int line, char *err, size_t cap)
     return true;
 }
 
+/* The launcher section: {"console": "...", "title": "...", "facts": [...], "actions": [...]}, all
+   optional. */
+static bool load_launcher(ov_def *d, const json_value *o, char *err, size_t cap)
+{
+    static const char *const facts[] = {"product_code", "format", "version", "region", "native_code"};
+    static const char *const def_facts[] = {"product_code", "format", "version", "native_code"};
+    const json_value *v;
+    for (int i = 0; i < 4; i++) copy(d->lnc_facts[i], sizeof d->lnc_facts[i], def_facts[i]);
+    d->lnc_nfacts = 4;
+    if (!o) return true;
+    if (o->type != JSON_OBJECT) return fail(err, cap, o->line, "%s", "\"launcher\" is an object");
+    copy(d->lnc_console, sizeof d->lnc_console, json_string(o, "console", ""));
+    copy(d->lnc_title, sizeof d->lnc_title, json_string(o, "title", ""));
+    if ((v = json_get(o, "facts")) != NULL) {
+        if (v->type != JSON_ARRAY || v->count > OV_LNC_FACTS)
+            return fail(err, cap, v->line, "%s", "launcher.facts: a list of up to 6 facts");
+        d->lnc_nfacts = 0;
+        for (size_t i = 0; i < v->count; i++) {
+            bool known = false;
+            if (v->items[i].type != JSON_STRING) return fail(err, cap, v->items[i].line, "%s", "launcher.facts: names");
+            for (size_t k = 0; k < sizeof facts / sizeof facts[0]; k++) known |= strcmp(v->items[i].string, facts[k]) == 0;
+            if (!known) return fail(err, cap, v->items[i].line, "unknown launcher fact \"%s\"", v->items[i].string);
+            copy(d->lnc_facts[d->lnc_nfacts++], sizeof d->lnc_facts[0], v->items[i].string);
+        }
+    }
+    if ((v = json_get(o, "actions")) != NULL) {
+        if (v->type != JSON_ARRAY || v->count > OV_LNC_ACTIONS)
+            return fail(err, cap, v->line, "%s", "launcher.actions: a list of up to 4 row ids");
+        for (size_t i = 0; i < v->count; i++) {
+            const ov_row *r;
+            if (v->items[i].type != JSON_STRING) return fail(err, cap, v->items[i].line, "%s", "launcher.actions: row ids");
+            r = ov_def_find_id(d, v->items[i].string);
+            if (!r) return fail(err, cap, v->items[i].line, "launcher.actions: no row \"%s\"", v->items[i].string);
+            /* the action row has room for a dropdown or a segmented choice, sharing the overlay's setting */
+            if ((r->type != OVR_DROPDOWN && r->type != OVR_SEGMENTED) || r->per_player || !r->ini[0] || r->source[0])
+                return fail(err, cap, v->items[i].line,
+                            "launcher.actions: \"%s\" is not a dropdown or segmented row with choices of its own",
+                            v->items[i].string);
+            copy(d->lnc_actions[d->lnc_nactions++], sizeof d->lnc_actions[0], v->items[i].string);
+        }
+    }
+    return true;
+}
+
 bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
 {
     json_value *root, *base;
@@ -253,6 +297,7 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
                 const json_value *bo = json_get(base, b);
                 if (!bo) { fail(err, cap, ro->line, "unknown builtin \"%s\"", b); goto done; }
                 copy(r->id, sizeof r->id, b);
+                copy(r->builtin, sizeof r->builtin, b);
                 if (!apply_fields(r, bo, err, cap)) goto done;
             } else if (!json_get(ro, "type")) {
                 fail(err, cap, ro->line, "%s", "a row has a \"type\" or a \"builtin\"");
@@ -284,6 +329,7 @@ bool ov_def_load(ov_def *d, const char *json, size_t len, char *err, size_t cap)
                 snprintf(err, cap, "the ini key \"%s\" is used by two rows", d->rows[i].ini);
                 goto done;
             }
+    if (!load_launcher(d, json_get(root, "launcher"), err, cap)) goto done;
     ok = true;
 done:
     json_free(root);
@@ -305,6 +351,20 @@ const ov_row *ov_def_row(const ov_def *d, int tab, int i)
 {
     if (tab < 0 || tab >= OV_TABS || i < 0 || i >= d->tab_count[tab]) return NULL;
     return &d->rows[d->tab_first[tab] + i];
+}
+
+const ov_row *ov_def_find_id(const ov_def *d, const char *id)
+{
+    for (int i = 0; i < d->nrows; i++)
+        if (strcmp(d->rows[i].id, id) == 0) return &d->rows[i];
+    return NULL;
+}
+
+const ov_row *ov_def_window_mode(const ov_def *d)
+{
+    for (int i = 0; i < d->nrows; i++)
+        if (strcmp(d->rows[i].builtin, "window_mode") == 0 && d->rows[i].ini[0] && d->rows[i].nchoices >= 2) return &d->rows[i];
+    return NULL;
 }
 
 const ov_row *ov_def_find_ini(const ov_def *d, const char *ini, int *player)

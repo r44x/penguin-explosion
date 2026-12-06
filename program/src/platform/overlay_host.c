@@ -306,9 +306,10 @@ static void host_action(void *user, const char *action, int player)
 
 static void host_apply(void *user, const char *key, const char *value)
 {
+    const ov_row *wm = ov_def_window_mode(&H.def);
     (void)user;
-    if (strcmp(key, "video_window") == 0) {
-        win_set_fullscreen(strcmp(value, "borderless") == 0);
+    if (wm && strcmp(key, wm->ini) == 0) {   /* its last choice is full screen */
+        win_set_fullscreen(strcmp(value, wm->choices[wm->nchoices - 1].value) == 0);
     } else if (strcmp(key, "video_resolution") == 0) {
         int w, h;
         if (sscanf(value, "%dx%d", &w, &h) == 2 && !win_fullscreen()) SDL_SetWindowSize(win_sdl_window(), w, h);
@@ -364,7 +365,8 @@ bool ovh_init(const ovh_config *cfg, char *err, size_t cap)
     H.ready = true;
     {
         /* what the window does is set from the start */
-        const char *keys[] = {"video_window", "video_vsync", "audio_volume"};
+        const ov_row *wm = ov_def_window_mode(&H.def);
+        const char *keys[] = {wm ? wm->ini : "video_window", "video_vsync", "audio_volume"};
         for (size_t i = 0; i < 3; i++)
             if (ov_def_find_ini(&H.def, keys[i], NULL)) host_apply(NULL, keys[i], overlay_value(&H.ov, keys[i]));
     }
