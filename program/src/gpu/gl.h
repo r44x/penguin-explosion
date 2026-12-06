@@ -294,6 +294,8 @@ typedef void (PEN_GLAPI *GLDEBUGPROC)(GLenum source, GLenum type, GLuint id, GLe
     X(glBindProgramPipeline, void, (GLuint pipe))                                                               \
     X(glUseProgramStages, void, (GLuint pipe, GLbitfield stages, GLuint prog))                                  \
     X(glProgramUniform1i, void, (GLuint prog, GLint location, GLint v0))                                        \
+    X(glProgramUniform4f, void, (GLuint prog, GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3))   \
+    X(glReadPixels, void, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *data))      \
     X(glBlendFuncSeparatei, void, (GLuint buf, GLenum srgb, GLenum drgb, GLenum sa, GLenum da))                 \
     X(glBlendEquationSeparatei, void, (GLuint buf, GLenum mrgb, GLenum ma))                                     \
     X(glBlendColor, void, (GLfloat r, GLfloat g, GLfloat b, GLfloat a))                                         \

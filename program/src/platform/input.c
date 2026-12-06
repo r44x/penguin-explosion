@@ -26,6 +26,62 @@ void input_configure(const int k[INPUT_KEYS])
     for (int i = 0; i < INPUT_KEYS; i++) keys[i] = k[i] > 0 && k[i] < SDL_SCANCODE_COUNT ? k[i] : 0;
 }
 
+void input_configure_names(const char *const names[INPUT_KEYS])
+{
+    int k[INPUT_KEYS];
+    for (int i = 0; i < INPUT_KEYS; i++)
+        k[i] = names[i] && names[i][0] ? (int)SDL_GetScancodeFromName(names[i]) : 0;
+    input_configure(k);
+}
+
+/* A gamepad binding: a button, an axis past half way in one direction (triggers, stick directions),
+   or nothing. */
+typedef struct { int button, axis, sign; } pad_bind;
+
+/* by position, as a Switch controller: the right face button is A, the bottom one B */
+static pad_bind pad_binds[INPUT_KEYS] = {
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, -1, 0}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, -1, 0}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT, -1, 0},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, -1, 0}, {SDL_GAMEPAD_BUTTON_EAST, -1, 0}, {SDL_GAMEPAD_BUTTON_SOUTH, -1, 0},
+    {SDL_GAMEPAD_BUTTON_NORTH, -1, 0}, {SDL_GAMEPAD_BUTTON_WEST, -1, 0}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, -1, 0},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, -1, 0}, {-1, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1}, {-1, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1},
+    {SDL_GAMEPAD_BUTTON_START, -1, 0}, {SDL_GAMEPAD_BUTTON_BACK, -1, 0},
+};
+
+static pad_bind pad_bind_named(const char *n)
+{
+    static const struct { const char *name; int button; } buttons[] = {
+        {"south", SDL_GAMEPAD_BUTTON_SOUTH}, {"east", SDL_GAMEPAD_BUTTON_EAST}, {"west", SDL_GAMEPAD_BUTTON_WEST},
+        {"north", SDL_GAMEPAD_BUTTON_NORTH}, {"back", SDL_GAMEPAD_BUTTON_BACK}, {"guide", SDL_GAMEPAD_BUTTON_GUIDE},
+        {"start", SDL_GAMEPAD_BUTTON_START}, {"l3", SDL_GAMEPAD_BUTTON_LEFT_STICK}, {"r3", SDL_GAMEPAD_BUTTON_RIGHT_STICK},
+        {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"dpad_up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"dpad_down", SDL_GAMEPAD_BUTTON_DPAD_DOWN},
+        {"dpad_left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"dpad_right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+    };
+    static const struct { const char *name; int axis, sign; } axes[] = {
+        {"lt", SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 1}, {"rt", SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 1},
+        {"stick_l_up", SDL_GAMEPAD_AXIS_LEFTY, -1}, {"stick_l_down", SDL_GAMEPAD_AXIS_LEFTY, 1},
+        {"stick_l_left", SDL_GAMEPAD_AXIS_LEFTX, -1}, {"stick_l_right", SDL_GAMEPAD_AXIS_LEFTX, 1},
+        {"stick_r_up", SDL_GAMEPAD_AXIS_RIGHTY, -1}, {"stick_r_down", SDL_GAMEPAD_AXIS_RIGHTY, 1},
+        {"stick_r_left", SDL_GAMEPAD_AXIS_RIGHTX, -1}, {"stick_r_right", SDL_GAMEPAD_AXIS_RIGHTX, 1},
+    };
+    pad_bind b = {-1, -1, 0};
+    for (size_t i = 0; n && i < sizeof buttons / sizeof *buttons; i++)
+        if (strcmp(n, buttons[i].name) == 0) b.button = buttons[i].button;
+    for (size_t i = 0; n && i < sizeof axes / sizeof *axes; i++)
+        if (strcmp(n, axes[i].name) == 0) { b.axis = axes[i].axis; b.sign = axes[i].sign; }
+    return b;
+}
+
+/* the names A and B are bound to, for the pages' prompts ("east", "south" by default) */
+static char pad_ok_name[24] = "east", pad_back_name[24] = "south";
+
+void input_configure_pad(const char *const names[INPUT_KEYS])
+{
+    for (int i = 0; i < INPUT_KEYS; i++) pad_binds[i] = pad_bind_named(names[i]);
+    snprintf(pad_ok_name, sizeof pad_ok_name, "%s", names[4] && names[4][0] ? names[4] : "east");
+    snprintf(pad_back_name, sizeof pad_back_name, "%s", names[5] && names[5][0] ? names[5] : "south");
+}
+
 static void open_any(void)
 {
     int n = 0;
@@ -40,6 +96,7 @@ void input_event(const void *sdl_event)
     const SDL_Event *e = sdl_event;
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) pad_used = true;
     else if (e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) pad_used = false;
+    else if (e->type == SDL_EVENT_MOUSE_MOTION && SDL_fabsf(e->motion.xrel) + SDL_fabsf(e->motion.yrel) > 4) pad_used = false;
     if (e->type == SDL_EVENT_GAMEPAD_ADDED && !pad) {
         pad = SDL_OpenGamepad(e->gdevice.which);
     } else if (e->type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == e->gdevice.which) {
@@ -59,22 +116,17 @@ static int32_t axis(SDL_GamepadAxis a, bool flip)
 
 void input_read(pad_state *out)
 {
-    static const struct { SDL_GamepadButton b; uint64_t bit; } buttons[] = {
-        {SDL_GAMEPAD_BUTTON_SOUTH, PAD_B}, {SDL_GAMEPAD_BUTTON_EAST, PAD_A},
-        {SDL_GAMEPAD_BUTTON_WEST, PAD_Y}, {SDL_GAMEPAD_BUTTON_NORTH, PAD_X},   /* the face buttons come first */
-        {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PAD_L}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD_R},
-        {SDL_GAMEPAD_BUTTON_LEFT_STICK, PAD_STICK_L}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, PAD_STICK_R},
-        {SDL_GAMEPAD_BUTTON_START, PAD_PLUS}, {SDL_GAMEPAD_BUTTON_BACK, PAD_MINUS},
-        {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PAD_LEFT}, {SDL_GAMEPAD_BUTTON_DPAD_UP, PAD_UP},
-        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD_RIGHT}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PAD_DOWN},
-    };
     const bool *kb = SDL_GetKeyboardState(NULL);
     *out = (pad_state){0};
     if (pad) {
-        for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++)   /* by position, as on a Switch controller */
-            if (SDL_GetGamepadButton(pad, buttons[i].b)) out->buttons |= buttons[i].bit;
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384) out->buttons |= PAD_ZL;
-        if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384) out->buttons |= PAD_ZR;
+        for (int i = 0; i < INPUT_KEYS; i++) {   /* the bindings: by position by default, as on a Switch controller */
+            const pad_bind *b = &pad_binds[i];
+            bool down = b->button >= 0 ? SDL_GetGamepadButton(pad, (SDL_GamepadButton)b->button)
+                      : b->axis >= 0 ? (int)SDL_GetGamepadAxis(pad, (SDL_GamepadAxis)b->axis) * b->sign > 16384 : false;
+            if (down) out->buttons |= key_bits[i];
+        }
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK)) out->buttons |= PAD_STICK_L;
+        if (SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) out->buttons |= PAD_STICK_R;
         out->lx = axis(SDL_GAMEPAD_AXIS_LEFTX, false);
         out->ly = axis(SDL_GAMEPAD_AXIS_LEFTY, true);
         out->rx = axis(SDL_GAMEPAD_AXIS_RIGHTX, false);
@@ -86,30 +138,10 @@ void input_read(pad_state *out)
 
 bool input_pad_used(void) { return pad && pad_used; }
 
-static const char *label_name(SDL_GamepadButtonLabel l)
+void input_pad_buttons(const char **ok, const char **back)
 {
-    switch (l) {
-    case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
-    case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
-    case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
-    case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
-    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
-    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
-    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
-    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
-    default: return "?";
-    }
-}
-
-void input_pad_names(char *ok, char *back, char *pages, size_t cap)
-{
-    /* the buttons that act as the Switch's A (right) and B (bottom), by what's printed on them */
-    SDL_GamepadButton a = SDL_GAMEPAD_BUTTON_EAST, b = SDL_GAMEPAD_BUTTON_SOUTH;
-    SDL_GamepadType t = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
-    snprintf(ok, cap, "%s", pad ? label_name(SDL_GetGamepadButtonLabel(pad, a)) : "A");
-    snprintf(back, cap, "%s", pad ? label_name(SDL_GetGamepadButtonLabel(pad, b)) : "B");
-    snprintf(pages, cap, "%s", t == SDL_GAMEPAD_TYPE_XBOX360 || t == SDL_GAMEPAD_TYPE_XBOXONE ? "LB/RB"
-                             : t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5 ? "L1/R1" : "L/R");
+    *ok = pad_ok_name;
+    *back = pad_back_name;
 }
 
 /* ---- development: a virtual SDL gamepad (PEN_PAD_SCRIPT) ----

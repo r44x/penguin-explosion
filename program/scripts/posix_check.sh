@@ -47,11 +47,17 @@ for t in crypto formats cpu glsl zstd jpeg inflate versions; do
         echo "$t: FAILED"; tail -5 "$t.out" 2>/dev/null; bad=$((bad + 1))
     fi
 done
-if gcc $FLAGS $DEFS $INC "$P/tests/test_overlay.c" "$P/src/launcher/overlay.c" "$P/src/launcher/choice_page.c" "$P/src/launcher/ui_canvas.c" -lm -o test_overlay \
-   && ./test_overlay > overlay.out 2>&1; then
+# the overlay: pen_ui, penguin-ovtool (checks and embeds overlay.json, checks the manifest), then its test
+ui=""
+for f in $(sed -n '/^add_library(pen_ui STATIC/,/^)/p' "$P/CMakeLists.txt" | grep "src/" | tr -d ' '); do
+    o="$B/obj/$(echo "$f" | tr '/' '_').o"
+    gcc $FLAGS $DEFS $INC -c "$P/$f" -o "$o" || { echo "compile failed: $f"; exit 1; }
+    ui="$ui $o"
+done
+if gcc $FLAGS $DEFS $INC "$P/src/tools/ovtool.c" $ui -L"$B" -lpen_core -lm -lpthread -o ovtool    && ./ovtool embed "$P/overlay.json" overlay_json.c pen_overlay_json > ovtool.out 2>&1    && ./ovtool manifest "$P/overlay.json" "$P/packaging/recomplauncher.json" --check >> ovtool.out 2>&1    && gcc $FLAGS $DEFS $INC "$P/tests/test_overlay.c" overlay_json.c "$P/src/launcher/settings.c" "$P/src/launcher/choice_page.c" $ui -L"$B" -lpen_core -lm -lpthread -o test_overlay    && ./test_overlay > overlay.out 2>&1; then
     echo "overlay: ok"
 else
-    echo "overlay: FAILED"; bad=$((bad + 1))
+    echo "overlay: FAILED"; tail -5 ovtool.out overlay.out 2>/dev/null; bad=$((bad + 1))
 fi
 [ "$bad" -eq 0 ] && echo "POSIX check passed" || echo "POSIX check: $bad problem(s)"
 exit $((bad > 0))

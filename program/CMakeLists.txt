@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(PenguinExplosion VERSION 0.1.1 LANGUAGES C)
+project(PenguinExplosion VERSION 0.2.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -46,6 +46,8 @@ add_library(pen_core STATIC
   src/core/log.c
   src/core/paths.c
   src/core/config.c
+  src/core/json.c
+  src/core/zip.c
   src/core/proc.c
   src/core/thread.c
   src/crypto/aes.c
@@ -100,6 +102,46 @@ target_compile_definitions(pen_core PUBLIC PEN_VERSION_STRING="${PROJECT_VERSION
 if(NOT WIN32)
   target_compile_definitions(pen_core PUBLIC _FILE_OFFSET_BITS=64 _POSIX_C_SOURCE=200809L)
 endif()
+
+# ---- the overlay and the UI drawing (no SDL): canvas, text, prompts, the F1 overlay ---------------
+add_library(pen_ui STATIC
+  src/ui/ui_canvas.c
+  src/ui/ui_path.c
+  src/ui/ui_text.c
+  src/ui/ui_prompts.c
+  src/ui/overlay_def.c
+  src/ui/overlay.c
+  src/ui/overlay_draw.c
+)
+target_include_directories(pen_ui PUBLIC src PRIVATE ${PEN_LIBS_DIR})   # fonts/ui_fonts.h, kenney/prompts.h
+target_link_libraries(pen_ui PUBLIC pen_core)
+target_compile_options(pen_ui PRIVATE ${PEN_WARNINGS})
+
+# penguin-ovtool checks program/overlay.json and embeds it (a mistake in it fails the build), and
+# keeps packaging/recomplauncher.json's "settings" in step with it. A build tool only: never shipped.
+add_executable(penguin_ovtool src/tools/ovtool.c)
+set_target_properties(penguin_ovtool PROPERTIES OUTPUT_NAME penguin-ovtool)
+target_link_libraries(penguin_ovtool PRIVATE pen_ui)
+target_compile_options(penguin_ovtool PRIVATE ${PEN_WARNINGS})
+
+# Embeds an overlay definition into a target as <symbol>[] and <symbol>_len.
+function(pen_embed_overlay target json symbol)
+  set(_out "${CMAKE_CURRENT_BINARY_DIR}/${symbol}_${target}.c")
+  add_custom_command(OUTPUT "${_out}"
+    COMMAND penguin_ovtool embed "${json}" "${_out}" ${symbol}
+    DEPENDS "${json}" penguin_ovtool
+    COMMENT "Checking and embedding ${json}"
+    VERBATIM)
+  target_sources(${target} PRIVATE "${_out}")
+endfunction()
+
+set(PEN_OVERLAY_JSON "${CMAKE_CURRENT_SOURCE_DIR}/overlay.json")
+set(PEN_MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/recomplauncher.json")
+# RecompLauncher's settings are written from overlay.json at every build
+add_custom_target(pen_manifest ALL
+  COMMAND penguin_ovtool manifest "${PEN_OVERLAY_JSON}" "${PEN_MANIFEST}"
+  DEPENDS "${PEN_OVERLAY_JSON}"
+  VERBATIM)
 
 # ---- penguin executable -----------------------------------------------------------
 # ---- SDL3 (libs/SDL, a submodule), built statically --------------------------------------------
@@ -168,13 +210,15 @@ add_library(pen_gfx STATIC
   src/platform/window.c
   src/platform/sound.c
   src/platform/input.c
+  src/platform/overlay_host.c
+  src/platform/overlay_shot.c
   src/gpu/gl.c
   src/gpu/renderer.c
 )
-target_link_libraries(pen_gfx PUBLIC pen_core SDL3::SDL3-static)
+target_link_libraries(pen_gfx PUBLIC pen_core pen_ui SDL3::SDL3-static)
 target_compile_options(pen_gfx PRIVATE ${PEN_WARNINGS})
 
-set(PEN_EXE_SOURCES src/main.c src/launcher/launcher_cli.c src/launcher/launcher_gui.c src/launcher/ui_canvas.c src/launcher/overlay.c src/launcher/choice_page.c)
+set(PEN_EXE_SOURCES src/main.c src/launcher/launcher_cli.c src/launcher/launcher_gui.c src/launcher/settings.c src/launcher/lcanvas.c src/launcher/choice_page.c)
 if(WIN32)
   list(APPEND PEN_EXE_SOURCES src/platform/penguin.rc)   # the executable's icon (resources/penguin.ico)
   add_executable(penguin WIN32 ${PEN_EXE_SOURCES})       # no console window behind the launcher
@@ -184,6 +228,8 @@ endif()
 target_link_libraries(penguin PRIVATE pen_core pen_gfx)
 target_include_directories(penguin PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../libs)   # lato/lato_bold.h
 target_compile_options(penguin PRIVATE ${PEN_WARNINGS})
+pen_embed_overlay(penguin "${PEN_OVERLAY_JSON}" pen_overlay_json)
+add_dependencies(penguin pen_manifest)   # copied to builds/ below, as written from overlay.json
 if(MSVC)   # the incremental linker sometimes fails on these large images (LNK1000)
   target_link_options(penguin PRIVATE /INCREMENTAL:NO)
 endif()
@@ -197,6 +243,7 @@ if(WIN32)
   target_include_directories(penguin_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../libs)
   target_compile_options(penguin_cli PRIVATE ${PEN_WARNINGS})
   target_compile_definitions(penguin_cli PRIVATE PEN_CONSOLE=1)
+  pen_embed_overlay(penguin_cli "${PEN_OVERLAY_JSON}" pen_overlay_json)
   if(MSVC)
     target_link_options(penguin_cli PRIVATE /INCREMENTAL:NO)
   endif()
@@ -240,14 +287,17 @@ if(PEN_BUILD_TESTS)
     add_test(NAME recomp COMMAND test_recomp WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
   endif()
 
-  # the in-game menu's logic and drawing (no SDL)
-  add_executable(test_overlay tests/test_overlay.c src/launcher/overlay.c src/launcher/choice_page.c src/launcher/ui_canvas.c)
+  # the in-game overlay: its definition, logic and drawing at every size (no SDL), and the
+  # launcher's settings and save-slot page
+  add_executable(test_overlay tests/test_overlay.c src/launcher/settings.c src/launcher/choice_page.c)
   target_include_directories(test_overlay PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../libs)
+  target_link_libraries(test_overlay PRIVATE pen_ui)
   target_compile_options(test_overlay PRIVATE ${PEN_WARNINGS})
-  if(NOT WIN32)
-    target_link_libraries(test_overlay PRIVATE m)
-  endif()
+  pen_embed_overlay(test_overlay "${PEN_OVERLAY_JSON}" pen_overlay_json)
   add_test(NAME overlay COMMAND test_overlay WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+  add_test(NAME overlay_json COMMAND penguin_ovtool check "${PEN_OVERLAY_JSON}")
+  # fails when recomplauncher.json's settings no longer match overlay.json
+  add_test(NAME overlay_manifest COMMAND penguin_ovtool manifest "${PEN_OVERLAY_JSON}" "${PEN_MANIFEST}" --check)
 
   # Smoke tests of the real executable, no game needed.
   file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/smoke_empty_games)
@@ -279,6 +329,9 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/packaging/recomplauncher.json" DESTIN
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../LICENSE" DESTINATION licenses RENAME Penguin-Explosion-MIT.txt)
 install(FILES "${PEN_LIBS_DIR}/SDL/LICENSE.txt" DESTINATION licenses RENAME SDL3-zlib.txt)
 install(FILES "${PEN_LIBS_DIR}/lato/OFL.txt" DESTINATION licenses RENAME Lato-OFL.txt)
+install(FILES "${PEN_LIBS_DIR}/fonts/OFL-InterTight.txt" "${PEN_LIBS_DIR}/fonts/OFL-SpaceGrotesk.txt"
+              "${PEN_LIBS_DIR}/fonts/OFL-JetBrainsMono.txt" DESTINATION licenses)
+install(FILES "${PEN_LIBS_DIR}/kenney/License.txt" DESTINATION licenses RENAME Kenney-Input-Prompts-CC0.txt)
 if(TARGET penguin_tcc)
   install(FILES "${PEN_TCC_DIR}/COPYING" DESTINATION licenses RENAME TinyCC-LGPL-2.1.txt)
 endif()
@@ -308,7 +361,10 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY.txt"
 - TinyCC (commit ${_tcc_rev}), GNU LGPL 2.1 (TinyCC-LGPL-2.1.txt), unchanged, as the
   separate program penguin-tcc. Its source: https://github.com/TinyCC/tinycc at that commit,
   also the libs/tinycc submodule of the Penguin Explosion repository.
-- Lato Bold, SIL Open Font Licence 1.1 (Lato-OFL.txt), built into the program.
+- Lato Bold, SIL Open Font Licence 1.1 (Lato-OFL.txt), built into the program (the launcher).
+- Inter Tight, Space Grotesk and JetBrains Mono, SIL Open Font Licence 1.1 (OFL-*.txt), built
+  into the program (the in-game overlay).
+- Kenney Input Prompts, CC0 (Kenney-Input-Prompts-CC0.txt): the overlay's button pictures.
 
 No game data is included: Penguin Explosion runs your own dumps with your own keys.
 ")

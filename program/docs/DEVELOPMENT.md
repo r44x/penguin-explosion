@@ -53,6 +53,10 @@ penguin --cli help                       # everything else
 
 On Windows, use `penguin-cli.exe` for these, so the terminal shows the output. Game ids look like `prinny1-west-1.0.3` (`scan` lists them). `--play=prinny1` or `--play=prinny2` starts a game set up by `prepare` without the launcher. Debugging switches (environment variables) are described in DESIGN.md.
 
+## The in-game overlay
+
+The F1 / L3+R3 overlay is the PCUP Overlay, defined by `program/overlay.json`: its tabs, rows, ini keys and defaults. The build checks it and embeds it (`penguin-ovtool embed`), and writes `packaging/recomplauncher.json`'s `settings` from it (`penguin-ovtool manifest`), so a setting added to the overlay reaches RecompLauncher by itself; the `overlay_manifest` test fails if the committed manifest is out of step. Rows that need the game (the language and frame rate lists, the recompilation state, Restart, Back to Launcher, the 0.1 save import) are answered by the hooks in `launcher_cli.c` (`play_list`, `play_text`, `play_action` ...). How it looks and works: `PCUP/template/program/docs/OVERLAY.md`; Penguin's choices: DESIGN.md, "In-game overlay".
+
 ## Where data lives
 
 Installed and recompiled games, settings, saves and logs live in `recompiled/` when Penguin Explosion runs from this repository's layout, and it reads dumps from `games/`. A copy outside it uses `%APPDATA%\Penguin Explosion` on Windows or `~/.local/share/penguin-explosion` on Linux instead, with a `games` folder inside; `--portable` (or a `portable.txt` file next to the program) keeps them in `data/` next to the program, and `--data <folder>` (or RecompLauncher's `RECOMPLAUNCHER_DATA`) puts them in that folder.
@@ -73,7 +77,8 @@ Penguin Explosion reads your dump with your keys, finds the games' ARM code, tur
 games/          your dumps and prod.keys (not committed)
 builds/         penguin, penguin-cli, penguin-tcc (built here, shipped as releases, not committed)
 recompiled/     installed and recompiled games, settings, saves, logs, the deep test (not committed)
-libs/           external code: SDL3 and TinyCC (git submodules), the Lato font
+libs/           external code: SDL3 and TinyCC (git submodules), the fonts (Lato; the overlay's
+                Inter Tight, Space Grotesk, JetBrains Mono) and Kenney's input prompts
 program/        Penguin Explosion itself: CMakeLists.txt, src/, tests/, scripts/, docs/, packaging/
 rebuild.bat     Windows: build, test and start
 ```
@@ -81,7 +86,7 @@ rebuild.bat     Windows: build, test and start
 Inside `program/src/`:
 
 ```
-core            files, paths, logging, settings, processes, threads
+core            files, paths, logging, settings, JSON, zip, processes, threads
 crypto          AES, SHA-256, keys
 nx              Switch containers: XCI, NSP, NCA, RomFS, NSO (every level a storage)
 formats         Zstandard, inflate, JPEG
@@ -90,10 +95,12 @@ cpu             the A32 interpreter and its shared instruction semantics
 recomp          analysis, C generation, building and loading native code
 hos             the games' side of the Switch's operating system: kernel, IPC, services
 gpu             NVN, Maxwell shaders to GLSL, the OpenGL renderer
-platform        window, sound, input (SDL3)
-launcher        launcher, in-game menu, command line
+platform        window, sound, input, the overlay's SDL side (SDL3)
+ui              the in-game overlay (F1): its definition, state and drawing (no SDL)
+tools           penguin-ovtool: checks and embeds overlay.json, writes the manifest's settings
+launcher        launcher, settings, the save-slot page, command line
 ```
 
 ## Licences
 
-Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL 2.1). TinyCC is built unchanged as a separate program, `penguin-tcc`, and must never be linked into Penguin Explosion. The launcher font is [Lato](https://www.latofonts.com/) Bold (SIL Open Font License 1.1, see `libs/lato/`). Each package carries these licences and `THIRD-PARTY.txt`, with the SDL3 tag and TinyCC commit it was built from.
+Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL 2.1). TinyCC is built unchanged as a separate program, `penguin-tcc`, and must never be linked into Penguin Explosion. The launcher font is [Lato](https://www.latofonts.com/) Bold (SIL Open Font License 1.1, see `libs/lato/`); the in-game overlay's are Inter Tight, Space Grotesk and JetBrains Mono (SIL OFL 1.1, `libs/fonts/`), and its button pictures are [Kenney's Input Prompts](https://kenney.nl/assets/input-prompts) (CC0, `libs/kenney/`). Each package carries these licences and `THIRD-PARTY.txt`, with the SDL3 tag and TinyCC commit it was built from.

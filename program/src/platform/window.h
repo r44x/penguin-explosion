@@ -12,11 +12,21 @@ void win_close(void);
 /* Handles pending events; false once the user closed the window. */
 bool win_pump(void);
 void win_swap(void);
+/* Sees every event first (an SDL_Event *); returning true keeps it from the game's input and the
+   menu keys below (the in-game overlay, platform/overlay_host.h). F11 and closing come before it. */
+void win_set_event_hook(bool (*hook)(void *sdl_event));
+/* The SDL_Window (the overlay's file dialogs and text input) and its size in pixels. */
+void *win_sdl_window(void);
+void win_pixel_size(int *w, int *h);
 
 /* Keys for the in-game menu, pressed since the last call (then cleared). */
 enum { WIN_KEY_F1 = 1, WIN_KEY_UP = 2, WIN_KEY_DOWN = 4, WIN_KEY_LEFT = 8, WIN_KEY_RIGHT = 16, WIN_KEY_ENTER = 32, WIN_KEY_ESCAPE = 64,
        WIN_KEY_TAB = 128, WIN_KEY_BACKSPACE = 256 };
 unsigned win_keys_pressed(void);
+/* The mouse since the last call, for the game's pages (the overlay takes its own while open): where it
+   is in the window's pixels, whether it moved, a left click (at x, y), the wheel's steps (up > 0). */
+typedef struct { float x, y; bool moved, clicked; float wheel; } win_mouse;
+void win_take_mouse(win_mouse *m);
 bool win_fullscreen(void);
 void win_set_fullscreen(bool on);
 /* Full screen as a borderless window over the display (no mode change, no blink); any SDL window. */

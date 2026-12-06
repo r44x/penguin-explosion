@@ -1,4 +1,4 @@
-#include "launcher/ui_canvas.h"
+#include "launcher/lcanvas.h"
 
 #include "lato/lato_bold.h"
 
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool canvas_init(canvas *c, int w, int h)
+bool lcanvas_init(lcanvas *c, int w, int h)
 {
     c->w = w;
     c->h = h;
@@ -17,13 +17,13 @@ bool canvas_init(canvas *c, int w, int h)
     return c->px != NULL;
 }
 
-void canvas_free(canvas *c)
+void lcanvas_free(lcanvas *c)
 {
     free(c->px);
     c->px = NULL;
 }
 
-void canvas_clear(canvas *c, ui_color col)
+void lcanvas_clear(lcanvas *c, ui_color col)
 {
     for (int i = 0; i < c->w * c->h; i++) {
         uint8_t *p = c->px + i * 4;
@@ -31,14 +31,14 @@ void canvas_clear(canvas *c, ui_color col)
     }
 }
 
-void canvas_clip(canvas *c, int y0, int y1)
+void lcanvas_clip(lcanvas *c, int y0, int y1)
 {
     c->clip_y0 = y0 < 0 ? 0 : y0;
     c->clip_y1 = y1 > c->h ? c->h : y1;
 }
 
 /* Blends col over the pixel with coverage cov (0..1). */
-static void blend(canvas *c, int x, int y, ui_color col, float cov)
+static void blend(lcanvas *c, int x, int y, ui_color col, float cov)
 {
     uint8_t *p;
     float a;
@@ -55,7 +55,7 @@ static void blend(canvas *c, int x, int y, ui_color col, float cov)
     p[2] = (uint8_t)(p[2] + (col.b - p[2]) * a + 0.5f);
 }
 
-bool canvas_save_bmp(const canvas *c, const char *path)
+bool lcanvas_save_bmp(const lcanvas *c, const char *path)
 {
     FILE *f = fopen(path, "wb");
     uint8_t hdr[54] = {'B', 'M'};
@@ -99,7 +99,7 @@ static ui_color lerp_color(ui_color a, ui_color b, float t)
 }
 
 /* The pixel box a shape from (x0, y0) to (x1, y1) can touch: inside the canvas and its clip rows. */
-static void bound(const canvas *c, int *x0, int *y0, int *x1, int *y1)
+static void bound(const lcanvas *c, int *x0, int *y0, int *x1, int *y1)
 {
     if (*x0 < 0) *x0 = 0;
     if (*x1 > c->w) *x1 = c->w;
@@ -107,7 +107,7 @@ static void bound(const canvas *c, int *x0, int *y0, int *x1, int *y1)
     if (*y1 > c->clip_y1) *y1 = c->clip_y1;
 }
 
-void canvas_round_rect(canvas *c, float x, float y, float w, float h, float radius, ui_color top, ui_color bottom)
+void lcanvas_round_rect(lcanvas *c, float x, float y, float w, float h, float radius, ui_color top, ui_color bottom)
 {
     int x0 = (int)floorf(x), y0 = (int)floorf(y), x1 = (int)ceilf(x + w), y1 = (int)ceilf(y + h);
     int ix0, ix1;   /* columns fully inside, away from the corners: no distance to work out */
@@ -127,7 +127,7 @@ void canvas_round_rect(canvas *c, float x, float y, float w, float h, float radi
     }
 }
 
-void canvas_round_rect_outline(canvas *c, float x, float y, float w, float h, float radius, float thickness, ui_color col)
+void lcanvas_round_rect_outline(lcanvas *c, float x, float y, float w, float h, float radius, float thickness, ui_color col)
 {
     int x0 = (int)floorf(x), y0 = (int)floorf(y), x1 = (int)ceilf(x + w), y1 = (int)ceilf(y + h);
     int ix0, ix1;   /* columns of the hollow middle, which the outline never touches */
@@ -153,7 +153,7 @@ static float edge(float ax, float ay, float bx, float by, float px, float py)
     return len > 0 ? ((px - ax) * dy - (py - ay) * dx) / len : 0;
 }
 
-void canvas_triangle(canvas *c, float x0, float y0, float x1, float y1, float x2, float y2, ui_color col)
+void lcanvas_triangle(lcanvas *c, float x0, float y0, float x1, float y1, float x2, float y2, ui_color col)
 {
     int bx0 = (int)floorf(fminf(x0, fminf(x1, x2))), bx1 = (int)ceilf(fmaxf(x0, fmaxf(x1, x2)));
     int by0 = (int)floorf(fminf(y0, fminf(y1, y2))), by1 = (int)ceilf(fmaxf(y0, fmaxf(y1, y2)));
@@ -166,7 +166,7 @@ void canvas_triangle(canvas *c, float x0, float y0, float x1, float y1, float x2
         }
 }
 
-void canvas_image(canvas *c, const uint8_t *img, int iw, int ih, float x, float y, float w, float h, float radius, float alpha)
+void lcanvas_image(lcanvas *c, const uint8_t *img, int iw, int ih, float x, float y, float w, float h, float radius, float alpha)
 {
     int x0 = (int)floorf(x), y0 = (int)floorf(y), x1 = (int)ceilf(x + w), y1 = (int)ceilf(y + h);
     if (!img || iw <= 0 || ih <= 0 || w <= 0 || h <= 0) return;
@@ -190,7 +190,7 @@ void canvas_image(canvas *c, const uint8_t *img, int iw, int ih, float x, float 
         }
 }
 
-void canvas_shade(canvas *c, int x, int y, int w, int h, ui_color col, float amount)
+void lcanvas_shade(lcanvas *c, int x, int y, int w, int h, ui_color col, float amount)
 {
     for (int py = y; py < y + h; py++)
         for (int px = x; px < x + w; px++)
@@ -218,7 +218,7 @@ static const lato_glyph *glyph(const lato_size *f, char ch)
     return &f->glyphs[(u < 32 || u > 126 ? '?' : u) - 32];
 }
 
-int canvas_text_width(int px, const char *s)
+int lcanvas_text_width(int px, const char *s)
 {
     const lato_size *f = font_for(px);
     int w = 0;
@@ -226,9 +226,9 @@ int canvas_text_width(int px, const char *s)
     return w;
 }
 
-int canvas_text_ascent(int px) { return font_for(px)->ascent; }
+int lcanvas_text_ascent(int px) { return font_for(px)->ascent; }
 
-void canvas_text(canvas *c, int px, float x, float y, const char *s, ui_color col)
+void lcanvas_text(lcanvas *c, int px, float x, float y, const char *s, ui_color col)
 {
     const lato_size *f = font_for(px);
     int pen = (int)lrintf(x), base = (int)lrintf(y);
@@ -242,19 +242,19 @@ void canvas_text(canvas *c, int px, float x, float y, const char *s, ui_color co
     }
 }
 
-void canvas_text_fit(canvas *c, int px, float x, float y, float max_w, const char *s, ui_color col)
+void lcanvas_text_fit(lcanvas *c, int px, float x, float y, float max_w, const char *s, ui_color col)
 {
     char buf[512];
     size_t n = strlen(s);
-    if (canvas_text_width(px, s) <= max_w || n >= sizeof buf - 4) {
-        canvas_text(c, px, x, y, s, col);
+    if (lcanvas_text_width(px, s) <= max_w || n >= sizeof buf - 4) {
+        lcanvas_text(c, px, x, y, s, col);
         return;
     }
     memcpy(buf, s, n + 1);
     while (n > 0) {
         memcpy(buf + n, "...", 4);
-        if (canvas_text_width(px, buf) <= max_w) break;
+        if (lcanvas_text_width(px, buf) <= max_w) break;
         n--;
     }
-    canvas_text(c, px, x, y, buf, col);
+    lcanvas_text(c, px, x, y, buf, col);
 }

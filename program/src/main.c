@@ -60,6 +60,7 @@ int main(int argc, char **argv)
         else if (strncmp(argv[i], "--data=", 7) == 0) data = argv[i] + 7;
         else if (strncmp(argv[i], "--trace=", 8) == 0) traces = argv[i] + 8;
         else if (strncmp(argv[i], "--play=", 7) == 0) play = argv[i] + 7;
+        else if (strcmp(argv[i], "--from-launcher") == 0) launcher_set_from_launcher(true);   /* Restart from a game our launcher started */
         else if (strcmp(argv[i], "--cli") == 0) { cli = true; cli_index = i + 1; break; }
         else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage();

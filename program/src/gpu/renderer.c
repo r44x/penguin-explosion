@@ -1728,13 +1728,22 @@ static void save_image_bmp(const image *im, const char *path) { save_tex_bmp(im-
 unsigned renderer_frames(void) { return frame_number; }
 
 
+/* RGBA pixels to a 24-bit BMP; bottom_up: the rows come as OpenGL reads a window, bottom first. Frees px. */
+static void save_rgba_bmp(uint8_t *px, uint32_t w, uint32_t h, bool bottom_up, const char *path);
+
 static void save_tex_bmp(GLuint tex, uint32_t w, uint32_t h, const char *path)
 {
-    uint32_t row = w * 3, pad = (4 - row % 4) % 4, size = (row + pad) * h;
-    uint8_t *px = malloc((size_t)w * h * 4), hdr[54] = {'B', 'M'};
-    FILE *f;
+    uint8_t *px = malloc((size_t)w * h * 4);
     if (!px) { LOGW(SUB_GPU, "screenshot not saved (no memory for %ux%u): %s", w, h, path); return; }
     pen_glGetTextureImage(tex, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)(w * h * 4), px);
+    save_rgba_bmp(px, w, h, false, path);
+}
+
+static void save_rgba_bmp(uint8_t *px, uint32_t w, uint32_t h, bool bottom_up, const char *path)
+{
+    uint32_t row = w * 3, pad = (4 - row % 4) % 4, size = (row + pad) * h;
+    uint8_t hdr[54] = {'B', 'M'};
+    FILE *f;
     if (!(f = fopen(path, "wb"))) { LOGW(SUB_GPU, "screenshot not saved (can't write): %s", path); free(px); return; }
     *(uint32_t *)(hdr + 2) = 54 + size;
     hdr[10] = 54;
@@ -1745,7 +1754,8 @@ static void save_tex_bmp(GLuint tex, uint32_t w, uint32_t h, const char *path)
     hdr[28] = 24;
     *(uint32_t *)(hdr + 34) = size;
     fwrite(hdr, 1, sizeof hdr, f);
-    for (uint32_t y = h; y-- > 0;) {   /* BMP rows go bottom-up; the game's go top-down */
+    for (uint32_t i = 0; i < h; i++) {   /* BMP rows go bottom-up; the game's go top-down */
+        uint32_t y = bottom_up ? i : h - 1 - i;
         for (uint32_t x = 0; x < w; x++) {
             const uint8_t *p = px + ((size_t)y * w + x) * 4;
             uint8_t bgr[3] = {p[2], p[1], p[0]};
@@ -2066,6 +2076,146 @@ void renderer_set_overlay(const uint8_t *rgba, int w, int h)
     overlay_on = true;
 }
 
+/* The in-game overlay (ui/overlay.h): a dim over the whole window, then its panel, a straight-alpha
+   layer shown 1:1. Drawn with a program of its own after the game's picture; the state it changes that
+   the game's commands rely on is put back. */
+static GLuint layer_tex, layer_vs, layer_fs, layer_pipe, layer_vao, layer_sampler;
+static int layer_tw, layer_th;
+static struct { bool on; int x, y, w, h; float dim[4]; } layer;
+static char capture_path[1024];   /* save the next frame shown, as shown (renderer_capture_next) */
+
+static bool layer_programs(void)
+{
+    static const char vs[] =
+        "#version 450\n"
+        "out gl_PerVertex { vec4 gl_Position; };\n"
+        "layout(location = 0) uniform vec4 rect;   /* left, top, right, bottom in clip space */\n"
+        "layout(location = 0) out vec2 uv;\n"
+        "void main() {\n"
+        "    vec2 t = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));\n"
+        "    uv = t;\n"
+        "    gl_Position = vec4(mix(rect.x, rect.z, t.x), mix(rect.y, rect.w, t.y), 0.0, 1.0);\n"
+        "}\n";
+    static const char fs[] =
+        "#version 450\n"
+        "layout(location = 0) in vec2 uv;\n"
+        "layout(location = 0) out vec4 o;\n"
+        "layout(location = 0) uniform vec4 color;   /* alpha below 0: the layer instead */\n"
+        "layout(binding = 0) uniform sampler2D layer;\n"
+        "void main() { o = color.a >= 0.0 ? color : texture(layer, uv); }\n";
+    const GLchar *s[1];
+    GLint ok = 0, ok2 = 0;
+    if (layer_pipe) return true;
+    s[0] = vs;
+    layer_vs = pen_glCreateShaderProgramv(GL_VERTEX_SHADER, 1, s);
+    s[0] = fs;
+    layer_fs = pen_glCreateShaderProgramv(GL_FRAGMENT_SHADER, 1, s);
+    pen_glGetProgramiv(layer_vs, GL_LINK_STATUS, &ok);
+    pen_glGetProgramiv(layer_fs, GL_LINK_STATUS, &ok2);
+    if (!ok || !ok2) {
+        char log[1024] = "";
+        pen_glGetProgramInfoLog(ok ? layer_fs : layer_vs, sizeof log, NULL, log);
+        LOGW(SUB_GPU, "the overlay's program doesn't compile: %s", log);
+        return false;
+    }
+    pen_glCreateProgramPipelines(1, &layer_pipe);
+    pen_glUseProgramStages(layer_pipe, GL_VERTEX_SHADER_BIT, layer_vs);
+    pen_glUseProgramStages(layer_pipe, GL_FRAGMENT_SHADER_BIT, layer_fs);
+    pen_glCreateVertexArrays(1, &layer_vao);
+    pen_glCreateSamplers(1, &layer_sampler);
+    pen_glSamplerParameteri(layer_sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    pen_glSamplerParameteri(layer_sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    pen_glSamplerParameteri(layer_sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    pen_glSamplerParameteri(layer_sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return true;
+}
+
+void renderer_set_overlay_layer(const uint8_t *rgba, int x, int y, int w, int h, const uint8_t dim[4], bool changed)
+{
+    if (!rgba || w <= 0 || h <= 0) {
+        /* closed: the texture goes too, so a closed overlay holds no video memory */
+        layer.on = false;
+        if (layer_tex) pen_glDeleteTextures(1, &layer_tex);
+        layer_tex = 0;
+        return;
+    }
+    if (!layer_tex || w != layer_tw || h != layer_th) {
+        if (layer_tex) pen_glDeleteTextures(1, &layer_tex);
+        pen_glCreateTextures(GL_TEXTURE_2D, 1, &layer_tex);
+        pen_glTextureStorage2D(layer_tex, 1, GL_RGBA8, w, h);
+        layer_tw = w;
+        layer_th = h;
+        changed = true;
+    }
+    if (changed) {
+        pen_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        pen_glTextureSubImage2D(layer_tex, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    }
+    layer.on = true;
+    layer.x = x;
+    layer.y = y;
+    layer.w = w;
+    layer.h = h;
+    for (int i = 0; i < 4; i++) layer.dim[i] = dim ? dim[i] / 255.0f : 0;
+}
+
+/* On the window's framebuffer (bound), w x h pixels. The clip space has its origin at the upper left
+   (glClipControl in renderer_init), so y = -1 is the window's top row. */
+static void draw_layer(int w, int h)
+{
+    GLboolean blend = pen_glIsEnabled(GL_BLEND), depth = pen_glIsEnabled(GL_DEPTH_TEST),
+              stencil = pen_glIsEnabled(GL_STENCIL_TEST), cull = pen_glIsEnabled(GL_CULL_FACE);
+    float l = -1 + 2.0f * (float)layer.x / (float)w, t = -1 + 2.0f * (float)layer.y / (float)h;
+    float r = -1 + 2.0f * (float)(layer.x + layer.w) / (float)w, b = -1 + 2.0f * (float)(layer.y + layer.h) / (float)h;
+    if (!layer_programs()) return;
+    pen_glDisable(GL_DEPTH_TEST);
+    pen_glDisable(GL_STENCIL_TEST);
+    pen_glDisable(GL_CULL_FACE);
+    pen_glEnablei(GL_BLEND, 0);
+    pen_glBlendFuncSeparatei(0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    pen_glBlendEquationSeparatei(0, GL_FUNC_ADD, GL_FUNC_ADD);
+    pen_glViewportIndexedf(0, 0, 0, (float)w, (float)h);
+    pen_glBindVertexArray(layer_vao);
+    pen_glBindProgramPipeline(layer_pipe);
+    if (layer.dim[3] > 0) {
+        pen_glProgramUniform4f(layer_vs, 0, -1, -1, 1, 1);
+        pen_glProgramUniform4f(layer_fs, 0, layer.dim[0], layer.dim[1], layer.dim[2], layer.dim[3]);
+        pen_glDrawArraysInstancedBaseInstance(GL_TRIANGLE_STRIP, 0, 4, 1, 0);
+    }
+    pen_glBindTextureUnit(0, layer_tex);
+    pen_glBindSampler(0, layer_sampler);
+    pen_glProgramUniform4f(layer_vs, 0, l, t, r, b);
+    pen_glProgramUniform4f(layer_fs, 0, 0, 0, 0, -1);
+    pen_glDrawArraysInstancedBaseInstance(GL_TRIANGLE_STRIP, 0, 4, 1, 0);
+    /* back as the game had them */
+    if (!blend) pen_glDisablei(GL_BLEND, 0);
+    if (depth) pen_glEnable(GL_DEPTH_TEST);
+    if (stencil) pen_glEnable(GL_STENCIL_TEST);
+    if (cull) pen_glEnable(GL_CULL_FACE);
+    pen_glBindTextureUnit(0, 0);
+    pen_glBindSampler(0, 0);
+    pen_glBindVertexArray(st.vao);
+    pen_glBindProgramPipeline(st.pipeline);
+    apply_viewport();
+}
+
+void renderer_capture_next(const char *path)
+{
+    snprintf(capture_path, sizeof capture_path, "%s", path ? path : "");
+}
+
+/* The window as shown, before the swap (development screenshots of the overlay over the game). */
+static void capture_window(int w, int h)
+{
+    uint8_t *px = malloc((size_t)w * h * 4);
+    if (!px) return;
+    pen_glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    pen_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    pen_glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    save_rgba_bmp(px, (uint32_t)w, (uint32_t)h, true, capture_path);
+    capture_path[0] = 0;
+}
+
 void renderer_set_smooth(bool on) { smooth = on; }
 
 void renderer_set_sharp(int mode)
@@ -2206,6 +2356,8 @@ static void blit_and_swap(GLuint read_fbo, int src_w, int src_h)
         int ow = (int)(overlay_w * s), oh = (int)(overlay_h * s), ox = (w - ow) / 2, oy = (h - oh) / 2;
         pen_glBlitNamedFramebuffer(overlay_fbo, 0, 0, overlay_h, overlay_w, 0, ox, oy, ox + ow, oy + oh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     }
+    if (layer.on && w > 0 && h > 0) draw_layer(w, h);
+    if (capture_path[0] && w > 0 && h > 0) capture_window(w, h);
     win_swap();
     pen_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, st.fbo);
 }

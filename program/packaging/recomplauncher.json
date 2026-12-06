@@ -81,115 +81,41 @@
     }
   ],
   "settings": [
-    {
-      "id": "fullscreen", "label": "Full Screen", "group": "Video",
-      "help": "Borderless, the size of your display.",
-      "choices": [
-        { "label": "On", "set": { "video_fullscreen": "1" } },
-        { "label": "Off", "set": { "video_fullscreen": "0" } }
-      ],
-      "defaults": { "video_fullscreen": "0" }
-    },
-    {
-      "id": "vsync", "label": "V-Sync", "group": "Video",
-      "help": "Waits for the display, so the picture doesn't tear.",
-      "choices": [
-        { "label": "On", "set": { "video_vsync": "1" } },
-        { "label": "Off", "set": { "video_vsync": "0" } }
-      ],
-      "defaults": { "video_vsync": "1" }
-    },
-    {
-      "id": "scale", "label": "Internal Resolution", "group": "Video",
-      "help": "What the game draws at. Original is the console's own 960x544; High draws it twice as large.",
-      "choices": [
-        { "label": "Original", "set": { "video_scale": "1" } },
-        { "label": "High", "set": { "video_scale": "2" } }
-      ],
-      "defaults": { "video_scale": "1" }
-    },
-    {
-      "id": "aspect", "label": "Aspect Ratio", "group": "Video",
-      "help": "Wider than 16:9, stages show more at the sides. The HUD and menus keep their shape.",
-      "choices": [
-        { "label": "16:9 (original)", "set": { "video_aspect": "0" } },
-        { "label": "21:9", "set": { "video_aspect": "1" } },
-        { "label": "32:9", "set": { "video_aspect": "2" } }
-      ],
-      "defaults": { "video_aspect": "0" }
-    },
-    {
-      "id": "framerate", "label": "Frame Rate", "group": "Video",
-      "help": "Extra frames drawn in between. The game keeps its own pace.",
-      "choices": [
-        { "label": "Original (60 FPS)", "set": { "video_frame_rate": "0" } },
-        { "label": "120 FPS", "set": { "video_frame_rate": "120" } },
-        { "label": "240 FPS", "set": { "video_frame_rate": "240" } },
-        { "label": "360 FPS", "set": { "video_frame_rate": "360" } }
-      ],
-      "defaults": { "video_frame_rate": "0" }
-    },
-    {
-      "id": "smooth", "label": "Scaling", "group": "Video",
-      "help": "How the picture is stretched to the window: smooth, or sharp pixels.",
-      "choices": [
-        { "label": "Smooth", "set": { "video_smooth": "1" } },
-        { "label": "Sharp", "set": { "video_smooth": "0" } }
-      ],
-      "defaults": { "video_smooth": "1" }
-    },
-    {
-      "id": "fonts", "label": "Improved Fonts", "group": "Video",
-      "help": "The game's font drawn pixel for pixel instead of blurred (2x and up).",
-      "choices": [
-        { "label": "On", "set": { "video_improved_fonts": "1" } },
-        { "label": "Off", "set": { "video_improved_fonts": "0" } }
-      ],
-      "defaults": { "video_improved_fonts": "1" }
-    },
-    {
-      "id": "sprites", "label": "Sprite Filter", "group": "Video",
-      "help": "Sharp draws sprites and backgrounds pixel for pixel. Original stays soft.",
-      "choices": [
-        { "label": "Original", "set": { "video_sharp_sprites": "0" } },
-        { "label": "Sharp", "set": { "video_sharp_sprites": "1" } }
-      ],
-      "defaults": { "video_sharp_sprites": "0" }
-    },
-    {
-      "id": "volume", "label": "Volume", "group": "Audio",
-      "help": "The game's sound and music.",
-      "slider": { "key": "audio_volume", "min": 0, "max": 100, "step": 5, "format": "%g" },
-      "defaults": { "audio_volume": "100" }
-    },
-    {
-      "id": "buttons", "label": "Button Style", "group": "Controls",
-      "help": "The button pictures the game shows.",
-      "choices": [
-        { "label": "Switch", "set": { "controls_button_style": "0" } },
-        { "label": "Xbox", "set": { "controls_button_style": "1" } },
-        { "label": "PlayStation", "set": { "controls_button_style": "2" } }
-      ],
-      "defaults": { "controls_button_style": "0" }
-    },
-    {
-      "id": "docked", "label": "Console Mode", "group": "Game",
-      "help": "Docked, as on a TV, or handheld, as on the console's own screen.",
-      "choices": [
-        { "label": "Docked (TV)", "set": { "game_docked": "1" } },
-        { "label": "Handheld", "set": { "game_docked": "0" } }
-      ],
-      "defaults": { "game_docked": "1" }
-    },
-    {
-      "id": "native", "label": "Native Code", "group": "Game", "advanced": true,
-      "help": "Off runs the game on the interpreter, much slower. For finding problems only.",
-      "choices": [
-        { "label": "On (recompiled)", "set": { "recomp_native": "1" } },
-        { "label": "Off (interpreter)", "set": { "recomp_native": "0" } }
-      ],
-      "defaults": { "recomp_native": "1" }
-    }
+    {"id": "fullscreen", "label": "Window mode", "group": "Video", "help": "Windowed, or borderless full screen the size of your display.",
+     "choices": [{"label": "Windowed", "set": {"video_fullscreen": "0"}}, {"label": "Borderless", "set": {"video_fullscreen": "1"}}],
+     "defaults": {"video_fullscreen": "0"}},
+    {"id": "vsync", "label": "V-Sync", "group": "Video", "help": "Waits for the display, so the picture doesn't tear.",
+     "choices": [{"label": "Off", "set": {"video_vsync": "0"}}, {"label": "On", "set": {"video_vsync": "1"}}],
+     "defaults": {"video_vsync": "1"}},
+    {"id": "smooth", "label": "Scaling", "group": "Video", "help": "How the picture is stretched to the window: smooth, or sharp pixels.",
+     "choices": [{"label": "Smooth", "set": {"video_smooth": "1"}}, {"label": "Sharp", "set": {"video_smooth": "0"}}],
+     "defaults": {"video_smooth": "1"}},
+    {"id": "scale", "label": "Internal resolution", "group": "Video", "help": "What the game draws at. Original is the console's own 960x544; High draws it twice as large.",
+     "choices": [{"label": "Original", "set": {"video_scale": "1"}}, {"label": "High", "set": {"video_scale": "2"}}],
+     "defaults": {"video_scale": "1"}},
+    {"id": "fonts", "label": "Improved fonts", "group": "Video", "help": "The game's font drawn pixel for pixel instead of blurred (2x and up).",
+     "choices": [{"label": "Off", "set": {"video_improved_fonts": "0"}}, {"label": "On", "set": {"video_improved_fonts": "1"}}],
+     "defaults": {"video_improved_fonts": "1"}},
+    {"id": "sprites", "label": "Sprite filter", "group": "Video", "help": "Sharp draws sprites and backgrounds pixel for pixel. Original stays soft.",
+     "choices": [{"label": "Original", "set": {"video_sharp_sprites": "0"}}, {"label": "Sharp", "set": {"video_sharp_sprites": "1"}}],
+     "defaults": {"video_sharp_sprites": "0"}},
+    {"id": "framerate", "label": "Frame rate", "group": "Video", "help": "Extra frames drawn in between. The game keeps its own pace.",
+     "choices": [{"label": "Original (60 FPS)", "set": {"video_frame_rate": "0"}}, {"label": "120 FPS", "set": {"video_frame_rate": "120"}}, {"label": "240 FPS", "set": {"video_frame_rate": "240"}}, {"label": "360 FPS", "set": {"video_frame_rate": "360"}}],
+     "defaults": {"video_frame_rate": "0"}},
+    {"id": "aspect", "label": "Aspect ratio", "group": "Video", "help": "Wider than 16:9, stages show more at the sides. The HUD and menus keep their shape.",
+     "choices": [{"label": "16:9", "set": {"video_aspect": "0"}}, {"label": "21:9", "set": {"video_aspect": "1"}}, {"label": "32:9", "set": {"video_aspect": "2"}}],
+     "defaults": {"video_aspect": "0"}},
+    {"id": "volume", "label": "Volume", "group": "Audio", "help": "The game's sound and music.", "slider": {"key": "audio_volume", "min": 0, "max": 100, "step": 5, "format": "%g%"},
+     "defaults": {"audio_volume": "100"}},
+    {"id": "buttons", "label": "Button style", "group": "Controls", "help": "The button pictures the game shows.",
+     "choices": [{"label": "Switch", "set": {"controls_button_style": "0"}}, {"label": "Xbox", "set": {"controls_button_style": "1"}}, {"label": "PlayStation", "set": {"controls_button_style": "2"}}],
+     "defaults": {"controls_button_style": "0"}},
+    {"id": "docked", "label": "Console mode", "group": "Game", "help": "Docked, as on a TV, or handheld, as on the console's own screen.",
+     "choices": [{"label": "Docked (TV)", "set": {"game_docked": "1"}}, {"label": "Handheld", "set": {"game_docked": "0"}}],
+     "defaults": {"game_docked": "1"}},
+    {"id": "native", "label": "Native code", "group": "Game", "help": "Off runs the game on the interpreter, much slower. For finding problems only.", "advanced": true,
+     "choices": [{"label": "On (recompiled)", "set": {"recomp_native": "1"}}, {"label": "Off (interpreter)", "set": {"recomp_native": "0"}}],
+     "defaults": {"recomp_native": "1"}}
   ],
   "saves": ["{data}/saves"],
   "folders": {

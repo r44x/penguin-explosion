@@ -13,6 +13,12 @@ bool renderer_init(char *msg, size_t cap);
 void renderer_service(int timeout_ms);
 /* The in-game menu: an RGBA image shown centred over the game (NULL hides it). */
 void renderer_set_overlay(const uint8_t *rgba, int w, int h);
+/* The F1 overlay (platform/overlay_host.h, ovh_compose): a dim of dim[4] (RGBA, alpha 0: none) over the
+   whole window, then the RGBA layer (straight alpha) at x, y, 1:1; changed uploads its pixels again.
+   NULL hides it and frees its texture. */
+void renderer_set_overlay_layer(const uint8_t *rgba, int x, int y, int w, int h, const uint8_t dim[4], bool changed);
+/* Saves the next frame shown, overlay included, to a BMP file (development screenshots). */
+void renderer_capture_next(const char *path);
 /* Shows the last frame again (with the overlay), for while the game is paused. */
 void renderer_redraw(void);
 /* After a picture setting changed while the game is paused (the menu): its last frame drawn again with it.

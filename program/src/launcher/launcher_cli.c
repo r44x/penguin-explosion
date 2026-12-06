@@ -12,7 +12,10 @@
 #include "games/versions.h"
 #include "recomp/recomp.h"
 #include "launcher/choice_page.h"
-#include "launcher/overlay.h"
+#include "launcher/settings.h"
+#include "platform/overlay_host.h"
+#include "ui/ui_prompts.h"
+#include "ui/ui_text.h"
 #include "nx/meta.h"
 #include "games/vfs.h"
 #include "gpu/buttons.h"
@@ -34,6 +37,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+extern const char pen_overlay_json[];   /* program/overlay.json, embedded by penguin-ovtool */
+extern const size_t pen_overlay_json_len;
 
 const char *launcher_config_path(void)
 {
@@ -60,7 +66,7 @@ uint32_t launcher_setting_languages(uint32_t nacp_languages)
     uint32_t m = 0;
     for (int i = 0; i < NACP_LANGUAGES; i++) {
         int l = nacp_language_setting(i);
-        if ((nacp_languages >> i & 1) && l >= 0 && l < OVERLAY_LANGUAGES) m |= 1u << l;
+        if ((nacp_languages >> i & 1) && l >= 0 && l < SETTINGS_LANGUAGES) m |= 1u << l;
     }
     return m;
 }
@@ -68,7 +74,7 @@ uint32_t launcher_setting_languages(uint32_t nacp_languages)
 int launcher_language(void)
 {
     int lang = atoi(config_get(load_config(), "game_language", "1"));
-    return lang >= 0 && lang < OVERLAY_LANGUAGES ? lang : 1;
+    return lang >= 0 && lang < SETTINGS_LANGUAGES ? lang : 1;
 }
 
 void launcher_set_language(int lang)
@@ -1002,8 +1008,12 @@ static bool step_poll(void)
 /* ---- the game window and its menu ---- */
 
 static bool relaunch;            /* "Back to Launcher" was chosen */
+static bool restart;             /* "Restart game" was chosen */
+static bool from_launcher;       /* started from our launcher: the overlay offers Back to Launcher */
 static bool remembered_portable;
 static char remembered_data[PEN_PATH_MAX];
+
+void launcher_set_from_launcher(bool on) { from_launcher = on; }
 
 void launcher_remember_args(bool portable, const char *data_dir)
 {
@@ -1050,77 +1060,32 @@ bool launcher_spawn_self(void)
     return proc_spawn(argv);
 }
 
-/* The settings in penguin.ini. Keys are stored by name (SDL's scancode names, the same on every
-   keyboard layout). */
-static const char *const key_settings[INPUT_KEYS] = {"key_up", "key_down", "key_left", "key_right", "key_a", "key_b", "key_x",
-                                                     "key_y", "key_l", "key_r", "key_zl", "key_zr", "key_plus", "key_minus"};
-
-static void load_settings(overlay_settings *s)
+/* Restart game: the same version again, straight into play (as RecompLauncher's --play does). */
+static bool spawn_game(const char *id)
 {
-    const config *c = load_config();
-    int defaults[INPUT_KEYS];
-    memset(s, 0, sizeof *s);
-    s->fullscreen = atoi(config_get(c, "video_fullscreen", "0")) != 0;
-    s->vsync = atoi(config_get(c, "video_vsync", "1")) != 0;
-    s->smooth = atoi(config_get(c, "video_smooth", "1")) != 0;
-    s->scale = atoi(config_get(c, "video_scale", "1"));
-    s->improved_fonts = atoi(config_get(c, "video_improved_fonts", "1")) != 0;
-    s->sharp_sprites = atoi(config_get(c, "video_sharp_sprites", "0")) != 0;
-    s->scale = s->scale < 1 ? 1 : s->scale > 2 ? 2 : s->scale;   /* Original or High (2x); 3x and 4x were dropped */
-    s->frame_rate = atoi(config_get(c, "video_frame_rate", "0"));
-    if (s->frame_rate != 60 && s->frame_rate != 120 && s->frame_rate != 240 && s->frame_rate != 360) s->frame_rate = 0;
-    s->aspect = atoi(config_get(c, "video_aspect", "0"));
-    if (s->aspect < 0 || s->aspect >= OVERLAY_ASPECTS) s->aspect = OVERLAY_ASPECT_16_9;
-    s->volume = atoi(config_get(c, "audio_volume", "100"));
-    s->volume = s->volume < 0 ? 0 : s->volume > 100 ? 100 : s->volume;
-    s->button_style = atoi(config_get(c, "controls_button_style", "0"));
-    if (s->button_style < 0 || s->button_style >= BUTTONS_STYLES) s->button_style = BUTTONS_SWITCH;
-    input_default_keys(defaults);
-    for (int i = 0; i < INPUT_KEYS; i++) {
-        int k = win_key_from_name(config_get(c, key_settings[i], ""));
-        s->keys[i] = k > 0 ? k : defaults[i];
-    }
-    s->language = atoi(config_get(c, "game_language", "1"));
-    if (s->language < 0 || s->language >= OVERLAY_LANGUAGES) s->language = 1;
-    s->docked = atoi(config_get(c, "game_docked", "1")) != 0;
-    snprintf(s->player, sizeof s->player, "%s", config_get(c, "player_name", "Player"));
-    if (!s->player[0]) snprintf(s->player, sizeof s->player, "Player");
-    s->native = atoi(config_get(c, "recomp_native", "1")) != 0;
+    char dir[PEN_PATH_MAX], exe[PEN_PATH_MAX], play[96];
+    const char *argv[6];
+    int n = 0;
+#ifdef _WIN32
+    const char *name = "penguin.exe";
+#else
+    const char *name = "penguin";
+#endif
+    if (!fs_exe_dir(dir) || !fs_join(exe, dir, name)) return false;
+    snprintf(play, sizeof play, "--play=%s", id);
+    argv[n++] = exe;
+    if (remembered_data[0]) { argv[n++] = "--data"; argv[n++] = remembered_data; }
+    else if (remembered_portable) argv[n++] = "--portable";
+    argv[n++] = play;
+    if (from_launcher) argv[n++] = "--from-launcher";
+    argv[n] = NULL;
+    LOGI(SUB_LAUNCHER, "starting the game again: %s %s", exe, play);
+    return proc_spawn(argv);
 }
 
-static void save_settings(const overlay_settings *s)
-{
-    config *c = load_config();
-    char v[16];
-    config_set(c, "video_fullscreen", s->fullscreen ? "1" : "0");
-    config_set(c, "video_vsync", s->vsync ? "1" : "0");
-    config_set(c, "video_smooth", s->smooth ? "1" : "0");
-    config_set(c, "video_improved_fonts", s->improved_fonts ? "1" : "0");
-    config_set(c, "video_sharp_sprites", s->sharp_sprites ? "1" : "0");
-    snprintf(v, sizeof v, "%d", s->scale);
-    config_set(c, "video_scale", v);
-    snprintf(v, sizeof v, "%d", s->frame_rate);
-    config_set(c, "video_frame_rate", v);
-    snprintf(v, sizeof v, "%d", s->aspect);
-    config_set(c, "video_aspect", v);
-    snprintf(v, sizeof v, "%d", s->volume);
-    config_set(c, "audio_volume", v);
-    {
-        char b[8];
-        snprintf(b, sizeof b, "%d", s->button_style);
-        config_set(c, "controls_button_style", b);
-    }
-    for (int i = 0; i < INPUT_KEYS; i++) config_set(c, key_settings[i], win_key_name(s->keys[i]));
-    snprintf(v, sizeof v, "%d", s->language);
-    config_set(c, "game_language", v);
-    config_set(c, "game_docked", s->docked ? "1" : "0");
-    config_set(c, "player_name", s->player);
-    config_set(c, "recomp_native", s->native ? "1" : "0");
-    if (!config_save(c, launcher_config_path()))
-        LOGW(SUB_LAUNCHER, "can't save the settings to %s", launcher_config_path());
-}
-
-static void apply_settings(const overlay_settings *s)
+/* The settings the game window applies (penguin.ini: read with launcher/settings.c before the
+   window opens, then kept by the overlay, which saves them as they change). */
+static void apply_settings(const game_settings *s)
 {
     win_set_fullscreen(s->fullscreen);
     win_set_vsync(s->vsync);
@@ -1129,13 +1094,12 @@ static void apply_settings(const overlay_settings *s)
     renderer_set_scale(s->scale);   /* in play: applied between two frames */
     renderer_set_sharp(s->sharp_sprites ? SHARP_ALL : s->improved_fonts ? SHARP_TEXT : SHARP_OFF);
     {   /* the picture's shape, and the window's to match */
-        static const int wide[OVERLAY_ASPECTS] = {16, 21, 32};
-        int a = s->aspect >= 0 && s->aspect < OVERLAY_ASPECTS ? s->aspect : 0;
+        static const int wide[SETTINGS_ASPECTS] = {16, 21, 32};
+        int a = s->aspect >= 0 && s->aspect < SETTINGS_ASPECTS ? s->aspect : 0;
         renderer_set_aspect(wide[a], 9);
         win_set_shape(wide[a], 9);
     }
     sound_set_volume(s->volume / 100.0f);
-    input_configure(s->keys);
     {   /* the button icons: the game's sheets are uploaded again when the style changes */
         static int style = -1;
         if (s->button_style != style) {
@@ -1144,6 +1108,24 @@ static void apply_settings(const overlay_settings *s)
             style = s->button_style;
         }
     }
+}
+
+/* The keyboard and controller bindings, from the overlay's Controls tab. */
+static void configure_input(void)
+{
+    char keys[INPUT_KEYS][64], pads[INPUT_KEYS][64];
+    const char *kp[INPUT_KEYS], *pp[INPUT_KEYS];
+    for (int i = 0; i < INPUT_KEYS; i++) {
+        char k[32];
+        snprintf(k, sizeof k, "p1_key_%s", settings_action_ids[i]);
+        snprintf(keys[i], sizeof keys[i], "%s", overlay_value(ovh_overlay(), k));
+        snprintf(k, sizeof k, "p1_pad_%s", settings_action_ids[i]);
+        snprintf(pads[i], sizeof pads[i], "%s", overlay_value(ovh_overlay(), k));
+        kp[i] = keys[i];
+        pp[i] = pads[i];
+    }
+    input_configure_names(kp);
+    input_configure_pad(pp);
 }
 
 /* ---- saves: copying a folder tree ---- */
@@ -1228,93 +1210,251 @@ static void carry_saves(const char *saves, const char *id)
     else LOGW(SUB_LAUNCHER, "saves: can't carry them over from %s", f.from);
 }
 
-/* A picked folder's saves: the folder itself if it is a "save" folder, else its "save" subfolder. */
-static bool import_source(const char *picked, char *out, size_t cap)
+/* ---- the in-game overlay (platform/overlay_host.c, program/overlay.json) ---- */
+
+typedef struct {
+    kernel *kn;
+    const launcher_play_opts *po;
+    const char *id, *rdir;
+    int native_modules;
+    bool stop;              /* Restart or Back to Launcher: the game stops, then the program starts again */
+    bool picture;           /* a picture setting changed: the paused game's frame is drawn again with it */
+    game_settings set;
+} play_ctx;
+
+static void ov_choice_set(ov_choice *c, const char *label, const char *value)
 {
-    char sub[PEN_PATH_MAX];
-    if (strcmp(fs_basename(picked), "save") == 0 && fs_is_dir(picked)) {
-        snprintf(out, cap, "%s", picked);
+    snprintf(c->label, sizeof c->label, "%s", label);
+    snprintf(c->value, sizeof c->value, "%s", value);
+}
+
+static int play_list(void *user, const char *source, int player, ov_choice *out, int cap)
+{
+    play_ctx *p = user;
+    int n = 0;
+    (void)player;
+    if (strcmp(source, "languages") == 0) {   /* only the ones this version has */
+        uint32_t have = launcher_setting_languages(p->po->languages);
+        for (int l = 0; l < SETTINGS_LANGUAGES && n < cap; l++)
+            if (!have || (have >> l & 1)) {
+                char v[8];
+                snprintf(v, sizeof v, "%d", l);
+                ov_choice_set(&out[n++], settings_language_names[l], v);
+            }
+        return n;
+    }
+    if (strcmp(source, "frame_rates") == 0) {
+        static const int rates[] = {60, 120, 240, 360};
+        int fps = renderer_game_fps();
+        char label[32], v[8];
+        if (fps) snprintf(label, sizeof label, "Original (%d FPS)", fps);
+        else snprintf(label, sizeof label, "Original");
+        ov_choice_set(&out[n++], label, "0");
+        for (size_t k = 0; k < sizeof rates / sizeof rates[0] && n < cap; k++) {
+            if (rates[k] == 60 && fps >= 55) continue;   /* the game's own rate already */
+            snprintf(label, sizeof label, "%d FPS", rates[k]);
+            snprintf(v, sizeof v, "%d", rates[k]);
+            ov_choice_set(&out[n++], label, v);
+        }
+        return n;
+    }
+    return -1;
+}
+
+static bool play_text(void *user, const char *source, char *out, size_t cap)
+{
+    play_ctx *p = user;
+    if (strcmp(source, "recompile_state") == 0) {
+        size_t n;
+        /* one short line: the row's second line */
+        if (!p->native_modules) snprintf(out, cap, "Not loaded: the game runs on the interpreter");
+        else snprintf(out, cap, "%d of %d modules native", p->native_modules, p->kn->img.count);
+        n = strlen(out);
+        if (p->rdir[0] && recomp_rebuild_requested(p->rdir)) {
+            snprintf(out + n, cap - n, "  ·  recompile requested");
+        } else if (p->rdir[0] && recomp_new_hint_count(p->rdir)) {
+            size_t k = recomp_new_hint_count(p->rdir);
+            snprintf(out + n, cap - n, "  ·  %zu new function%s to recompile", k, k == 1 ? "" : "s");
+        }
         return true;
     }
-    if (fs_join(sub, picked, "save") && fs_is_dir(sub)) {
-        snprintf(out, cap, "%s", sub);
+    if (strcmp(source, "version") == 0) {
+        snprintf(out, cap, "v%s  \xC2\xB7  %s", PEN_VERSION_STRING, p->id);
         return true;
     }
     return false;
 }
 
-static void export_saves(overlay *ov, const char *save_dir, const char *picked, const char *id)
+static int play_has_action(void *user, const char *action)
 {
-    char from[PEN_PATH_MAX], name[96], top[PEN_PATH_MAX], to[PEN_PATH_MAX];
-    int files = 0;
-    snprintf(name, sizeof name, "penguin-saves-%s", id);
-    if (!fs_join(from, save_dir, "save") || !fs_is_dir(from)) {
-        snprintf(ov->notice, sizeof ov->notice, "There are no saves to export yet.");
-    } else if (!fs_join(top, picked, name) || !fs_join(to, top, "save") || !copy_tree(from, to, &files)) {
-        snprintf(ov->notice, sizeof ov->notice, "The export failed. The details are in the log.");
-        LOGW(SUB_LAUNCHER, "can't export the saves from %s to %s", from, picked);
-    } else {
-        snprintf(ov->notice, sizeof ov->notice, "Exported %d files to %s.", files, name);
-        LOGI(SUB_LAUNCHER, "exported %d save files to %s", files, top);
-    }
+    play_ctx *p = user;
+    if (strcmp(action, "reset_recompilation") == 0) return p->rdir[0] != 0;
+    if (strcmp(action, "restart") == 0) return 1;
+    if (strcmp(action, "launcher") == 0) return from_launcher;
+    return -1;
 }
 
-static void import_saves(overlay *ov, const char *save_dir, const char *picked)
+static bool play_action(void *user, const char *action, int player)
 {
-    char from[PEN_PATH_MAX], to[PEN_PATH_MAX], old[PEN_PATH_MAX], name[64];
-    int files = 0;
-    if (!import_source(picked, from, sizeof from)) {
-        snprintf(ov->notice, sizeof ov->notice, "That folder has no \"save\" folder in it.");
+    play_ctx *p = user;
+    (void)player;
+    if (strcmp(action, "reset_recompilation") == 0) {
+        if (!recomp_request_rebuild(p->rdir)) LOGW(SUB_LAUNCHER, "can't request a recompile in %s", p->rdir);
+        return true;
+    }
+    if (strcmp(action, "restart") == 0 || strcmp(action, "launcher") == 0) {
+        restart = action[0] == 'r';
+        relaunch = !restart;
+        p->stop = true;
+        return true;
+    }
+    return false;
+}
+
+static void play_apply(void *user, const char *key, const char *value)
+{
+    play_ctx *p = user;
+    game_settings was = p->set;
+    (void)value;
+    settings_read(ovh_settings(), &p->set);
+    if (strncmp(key, "p1_key_", 7) == 0 || strncmp(key, "p1_pad_", 7) == 0) {
+        configure_input();
         return;
     }
-    if (!fs_join(to, save_dir, "save")) return;
-    if (fs_is_dir(to)) {   /* the current saves are kept aside, never overwritten */
-        snprintf(name, sizeof name, "save-before-import-%llu", (unsigned long long)time(NULL));
-        if (!fs_join(old, save_dir, name) || !fs_rename(to, old)) {
-            snprintf(ov->notice, sizeof ov->notice, "The current saves couldn't be set aside, so nothing was imported.");
-            return;
+    if (strcmp(key, "game_docked") == 0 && p->set.docked != was.docked) applet_set_docked(p->kn, p->set.docked);
+    apply_settings(&p->set);
+    if (p->set.scale != was.scale || p->set.aspect != was.aspect || p->set.improved_fonts != was.improved_fonts ||
+        p->set.sharp_sprites != was.sharp_sprites || p->set.smooth != was.smooth || p->set.button_style != was.button_style)
+        p->picture = true;
+}
+
+/* The overlay's pad prompts follow the Button style setting, as the game's own button pictures do. */
+static int play_pad_family(void *user, int family)
+{
+    play_ctx *p = user;
+    (void)family;
+    return p->set.button_style == BUTTONS_XBOX ? UIP_FAMILY_XBOX
+           : p->set.button_style == BUTTONS_PLAYSTATION ? UIP_FAMILY_PLAYSTATION : UIP_FAMILY_SWITCH;
+}
+
+/* 0.1 exported the saves as a folder (penguin-saves-<id>/save/...): a file picked anywhere in its
+   "save" folder imports that export. */
+static bool play_import_dir(void *user, const char *picked, char *dir, size_t cap)
+{
+    char path[PEN_PATH_MAX];
+    (void)user;
+    snprintf(path, sizeof path, "%s", picked);
+    for (;;) {
+        char *slash = strrchr(path, '/'), *back = strrchr(path, '\\');
+        if (back && (!slash || back > slash)) slash = back;
+        if (!slash || slash == path) return false;
+        *slash = 0;
+        if (strcmp(fs_basename(path), "save") == 0 && fs_is_dir(path)) {
+            slash = strrchr(path, '/');
+            back = strrchr(path, '\\');
+            if (back && (!slash || back > slash)) slash = back;
+            if (!slash) return false;
+            *slash = 0;
+            snprintf(dir, cap, "%s", path);
+            return true;
         }
-    }
-    if (!copy_tree(from, to, &files)) {
-        snprintf(ov->notice, sizeof ov->notice, "The import failed. The details are in the log.");
-        LOGW(SUB_LAUNCHER, "can't import the saves from %s", from);
-    } else {
-        snprintf(ov->notice, sizeof ov->notice, "Imported %d files. Restart the game to load them.", files);
-        LOGI(SUB_LAUNCHER, "imported %d save files from %s", files, from);
     }
 }
 
-/* Runs the game in its window until it stops or the window closes. F1 (or L3+R3) opens the menu,
+/* A picture setting shows at once: the paused game's last frame is drawn again with it. */
+static void redraw_picture(kernel *kn)
+{
+    if (!renderer_refresh()) {
+        /* no recorded frame to draw again: the paused game draws its next one (no input reaches it) */
+        unsigned f0 = renderer_frames();
+        uint64_t t0 = pen_now_ns();
+        hid_input(&(pad_state){0});
+        while (renderer_frames() == f0 && pen_now_ns() - t0 < 250000000u && kn->state == KS_RUNNING)
+            renderer_service(4);
+        LOGD(SUB_LAUNCHER, "picture setting: the game drew a frame with it (%u)", renderer_frames());
+    }
+}
+
+/* development: PEN_DEBUG_MENU_INPUT=up,down,left,right,ok,back,next,prev,shot, one a pass; shot saves
+   the window as shown to PEN_MENU_SCREEN-<n>.bmp */
+static void debug_menu_input(void)
+{
+    static const char *next;
+    static int shots;
+    static const struct { const char *word; int nav; } words[] = {
+        {"up", OVN_UP}, {"down", OVN_DOWN}, {"left", OVN_LEFT}, {"right", OVN_RIGHT}, {"ok", OVN_OK},
+        {"back", OVN_BACK}, {"next", OVN_TAB_NEXT}, {"prev", OVN_TAB_PREV}};
+    char word[8];
+    int used = 0;
+    if (!next) next = getenv("PEN_DEBUG_MENU_INPUT");
+    if (!*next || sscanf(next, "%7[a-z]%n", word, &used) != 1) return;
+    next += used;
+    if (*next == ',') next++;
+    LOGI(SUB_LAUNCHER, "PEN_DEBUG_MENU_INPUT: %s", word);
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++)
+        if (strcmp(word, words[i].word) == 0) overlay_nav(ovh_overlay(), words[i].nav);
+    if (strcmp(word, "shot") == 0 && getenv("PEN_MENU_SCREEN")) {
+        char shot[PEN_PATH_MAX];
+        snprintf(shot, sizeof shot, "%s-%d.bmp", getenv("PEN_MENU_SCREEN"), shots++);
+        renderer_capture_next(shot);
+    }
+}
+
+/* Runs the game in its window until it stops or the window closes. F1 (or L3+R3) opens the overlay,
    which pauses the game: the main thread stops taking frames, so the game's render thread waits,
-   and the sound is cut. Tab, or L and R, turn its pages. */
+   and the sound is cut. */
 static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_id, const char *id, const char *rdir,
                        int native_modules)
 {
-    const uint64_t both_sticks = PAD_STICK_L | PAD_STICK_R;
-    const known_title *kt = versions_find_title(title_id);
-    uint64_t started = pen_now_ns(), prev = 0;
-    overlay_settings set;
-    overlay ov = {0}, ov_shown = {0};   /* the menu, and as it was last drawn */
-    bool ov_stale = true;                /* the menu's picture must be drawn again */
-    canvas cv;
-    bool menu = false, have_canvas = canvas_init(&cv, OVERLAY_W, OVERLAY_H), swallow = false, debug_menu_done = false;
+    uint64_t started = pen_now_ns();
+    static play_ctx P;
+    static canvas page;         /* the page of choices' layer, only while it is shown */
+    bool swallow = false, debug_menu_done = false, was_open = false;
     bool choosing = false;      /* a page of choices from the game (its save slots) is shown */
-    uint64_t choice_shown = 0;
+    uint64_t choice_shown = 0, prev = 0;
     int choice_pages = 0;       /* pages shown so far (PEN_PAD_SCRIPT counts them) */
     const char *pad_script = getenv("PEN_PAD_SCRIPT");
     static choice_page cp;
     static web_choices waiting;
-    int picking = OV_NOTHING;   /* OV_EXPORT_SAVES / OV_IMPORT_SAVES while the folder dialog is open */
     unsigned exit_frame = getenv("PEN_EXIT_FRAME") ? (unsigned)strtoul(getenv("PEN_EXIT_FRAME"), NULL, 10) : 0;
-    bool hidden = getenv("PEN_HIDDEN") != NULL;
+    bool hidden = getenv("PEN_HIDDEN") != NULL, overlay_ok;
     unsigned stall_frame = 0;   /* the watchdog: the frame count last seen, since when, the next report */
     uint64_t stall_since = 0, stall_next = 0;
-    char version[160];
+    ovh_config oc;
+    char msg[256];
 
-    snprintf(version, sizeof version, "%s, title %016llX", id, (unsigned long long)title_id);
-    load_settings(&set);
-    set.docked = kn->cfg.docked;   /* what the game booted with */
-    apply_settings(&set);
+    (void)title_id;
+    memset(&P, 0, sizeof P);
+    P.kn = kn;
+    P.po = po;
+    P.id = id;
+    P.rdir = rdir;
+    P.native_modules = native_modules;
+    {   /* 0.1's key bindings move to the overlay's names before it reads the ini */
+        config *c = load_config();
+        if (settings_migrate_keys(c) && !config_save(c, launcher_config_path()))
+            LOGW(SUB_LAUNCHER, "can't save the settings to %s", launcher_config_path());
+    }
+    memset(&oc, 0, sizeof oc);
+    oc.json = pen_overlay_json;
+    oc.json_len = pen_overlay_json_len;
+    oc.ini_path = launcher_config_path();
+    oc.save_dir = kn->cfg.save_dir;
+    oc.project.user = &P;
+    oc.project.list = play_list;
+    oc.project.text = play_text;
+    oc.project.has_action = play_has_action;
+    oc.project.action = play_action;
+    oc.project.apply = play_apply;
+    oc.project.pad_family = play_pad_family;
+    oc.project.import_dir = play_import_dir;
+    overlay_ok = ovh_init(&oc, msg, sizeof msg);
+    if (!overlay_ok) LOGE(SUB_LAUNCHER, "the in-game overlay can't start: %s", msg);
+    else win_set_event_hook(ovh_event);
+    settings_read(overlay_ok ? ovh_settings() : load_config(), &P.set);
+    P.set.docked = kn->cfg.docked;   /* what the game booted with */
+    apply_settings(&P.set);
+    if (overlay_ok) configure_input();
     if (getenv("PEN_DEBUG_STEP")) {   /* held from the start: the script's first run starts the game */
         snprintf(step.dir, sizeof step.dir, "%s", getenv("PEN_DEBUG_STEP"));
         fs_mkdirs(step.dir);
@@ -1323,7 +1463,7 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
     }
     /* the deep test has no one to choose: the page closes (PEN_WEB_SHOW=<ms>, development: shown anyway,
        and its selected entry chosen after that long) */
-    applet_set_host_ui(have_canvas && (!hidden || getenv("PEN_WEB_SHOW") || pad_script));
+    applet_set_host_ui(!hidden || getenv("PEN_WEB_SHOW") || pad_script);
     if (pad_script && !input_virtual_attach())
         LOGW(SUB_CORE, "PEN_PAD_SCRIPT: no virtual gamepad");
     kernel_start(kn, po->steps);
@@ -1331,11 +1471,24 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
         pad_state pad;
         unsigned keys;
         uint64_t pressed;
-        bool toggle;
+        bool open;
         if (!win_pump()) {
             renderer_shutdown();   /* releases the game's thread if it waits on a frame */
             kernel_request_stop(kn, "the window was closed");
             break;
+        }
+        ovh_tick();
+        if (ovh_request() == OVH_QUIT || P.stop) {
+            ovh_save();
+            renderer_shutdown();
+            kernel_request_stop(kn, P.stop ? (restart ? "restart from the in-game menu" : "back to the launcher")
+                                           : "quit from the in-game menu");
+            break;
+        }
+        if (overlay_ok && win_fullscreen() != P.set.fullscreen) {   /* F11 switched it: the overlay's row follows */
+            config_set(ovh_settings(), "video_fullscreen", win_fullscreen() ? "1" : "0");
+            P.set.fullscreen = win_fullscreen();
+            ovh_save();
         }
         keys = win_keys_pressed();
         input_read(&pad);
@@ -1351,13 +1504,13 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
             int v, used = 0;
             if (!next) next = getenv("PEN_DEBUG_SET");
             while (*next && sscanf(next, "%u:%15[a-z_]=%d%n", &f, name, &v, &used) == 3 && renderer_frames() >= f) {
-                if (strcmp(name, "aspect") == 0) set.aspect = v;
-                else if (strcmp(name, "scale") == 0) set.scale = v;
-                else if (strcmp(name, "fps") == 0) set.frame_rate = v;
-                else if (strcmp(name, "sprites") == 0) set.sharp_sprites = v != 0;
-                else if (strcmp(name, "fonts") == 0) set.improved_fonts = v != 0;
+                if (strcmp(name, "aspect") == 0) P.set.aspect = v;
+                else if (strcmp(name, "scale") == 0) P.set.scale = v;
+                else if (strcmp(name, "fps") == 0) P.set.frame_rate = v;
+                else if (strcmp(name, "sprites") == 0) P.set.sharp_sprites = v != 0;
+                else if (strcmp(name, "fonts") == 0) P.set.improved_fonts = v != 0;
                 LOGI(SUB_LAUNCHER, "PEN_DEBUG_SET: frame %u, %s = %d", renderer_frames(), name, v);
-                apply_settings(&set);
+                apply_settings(&P.set);
                 if (getenv("PEN_DEBUG_REFRESH")) renderer_refresh();   /* as the menu does, the game held */
                 next += used;
                 if (*next == ',') next++;
@@ -1368,229 +1521,122 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
             kernel_request_stop(kn, "the frame limit was reached (PEN_EXIT_FRAME)");
             break;
         }
-        if (!debug_menu_done && getenv("PEN_DEBUG_MENU") &&
+        if (overlay_ok && !debug_menu_done && getenv("PEN_DEBUG_MENU") &&
             (getenv("PEN_DEBUG_MENU")[0] == 'f' ? renderer_frames() >= strtoul(getenv("PEN_DEBUG_MENU") + 1, NULL, 10)
                                                 : pen_now_ns() - started > strtoull(getenv("PEN_DEBUG_MENU"), NULL, 10) * 1000000u)) {
-            keys |= WIN_KEY_F1;   /* development: open the menu that many ms (f<n>: frames) after the start, once */
+            ovh_open();   /* development: open the overlay that many ms (f<n>: frames) after the start, once */
             debug_menu_done = true;
         }
         pressed = pad.buttons & ~prev;
         prev = pad.buttons;
-        toggle = (keys & WIN_KEY_F1) || ((pad.buttons & both_sticks) == both_sticks && (pressed & both_sticks));
-        if (!menu && toggle && have_canvas) {
-            menu = true;
-            ov_stale = true;
-            overlay_open(&ov, &set, kt ? kt->name : id, version);
-            ov.key_name = win_key_name;
-            ov.game_fps = renderer_game_fps();
-            ov.languages = launcher_setting_languages(po->languages);
-            ov.display_hz = win_refresh_rate();
-            snprintf(ov.save_dir, sizeof ov.save_dir, "%s", kn->cfg.save_dir);
-            if (!native_modules)
-                snprintf(ov.recompile, sizeof ov.recompile, "No native code is loaded, so the game runs on the interpreter (slower).");
-            else
-                snprintf(ov.recompile, sizeof ov.recompile, "Native code loaded for %d of %d modules.", native_modules, kn->img.count);
-            if (rdir[0] && recomp_rebuild_requested(rdir)) {
-                size_t n = strlen(ov.recompile);
-                snprintf(ov.recompile + n, sizeof ov.recompile - n, " A recompile is requested.");
-            } else if (rdir[0] && recomp_new_hint_count(rdir)) {
-                size_t n = strlen(ov.recompile);
-                snprintf(ov.recompile + n, sizeof ov.recompile - n, " %zu functions found in play aren't recompiled yet.",
-                         recomp_new_hint_count(rdir));
-            }
-            if (getenv("PEN_MENU_PAGE")) ov.page = atoi(getenv("PEN_MENU_PAGE")) % OV_PAGES;   /* development */
-            sound_set_paused(true);
-        } else if (menu && ov.rebinding >= 0) {   /* waiting for a key: the next key down is it */
-            int key = win_last_key();
-            if (key == WIN_KEY_CODE_ESCAPE || (key < 0 && (pressed & PAD_B))) overlay_set_key(&ov, ov.rebinding, -1);
-            else if (key > 0) overlay_set_key(&ov, ov.rebinding, key);
-            if (ov.rebinding < 0) {
-                set = ov.s;
-                apply_settings(&set);
-                win_last_key();
-            }
-        } else if (menu && ov.editing) {   /* typing the player's name, from the keyboard only */
-            char text[64];
-            win_take_text(text, sizeof text);
-            if (text[0]) overlay_type(&ov, text);
-            if (keys & WIN_KEY_BACKSPACE) overlay_backspace(&ov);
-            if (keys & (WIN_KEY_ENTER | WIN_KEY_ESCAPE)) {
-                bool keep = (keys & WIN_KEY_ENTER) != 0;
-                if (!keep) memcpy(ov.s.player, set.player, sizeof set.player);
-                if (overlay_end_edit(&ov, keep) == OV_CHANGED) set = ov.s;
-                win_text_entry(false);
-            }
-        } else if (menu && picking != OV_NOTHING) {   /* the folder dialog is open */
-            char folder[PEN_PATH_MAX];
-            int got = win_picked_folder(folder, sizeof folder);
-            if (got > 0 && picking == OV_EXPORT_SAVES) export_saves(&ov, kn->cfg.save_dir, folder, id);
-            else if (got > 0) import_saves(&ov, kn->cfg.save_dir, folder);
-            else if (got < 0) ov.notice[0] = 0;
-            if (got) picking = OV_NOTHING;
-        } else if (menu) {
-            int inputs[10], n = 0, r = OV_NOTHING;
-            if (toggle) inputs[n++] = OV_BACK;
-            if ((keys & WIN_KEY_UP) || (pressed & PAD_UP)) inputs[n++] = OV_UP;
-            if ((keys & WIN_KEY_DOWN) || (pressed & PAD_DOWN)) inputs[n++] = OV_DOWN;
-            if ((keys & WIN_KEY_LEFT) || (pressed & PAD_LEFT)) inputs[n++] = OV_LEFT;
-            if ((keys & WIN_KEY_RIGHT) || (pressed & PAD_RIGHT)) inputs[n++] = OV_RIGHT;
-            if (pressed & PAD_L) inputs[n++] = OV_PAGE_PREV;
-            if ((keys & WIN_KEY_TAB) || (pressed & PAD_R)) inputs[n++] = OV_PAGE_NEXT;
-            if ((keys & WIN_KEY_ENTER) || (pressed & PAD_A)) inputs[n++] = OV_OK;
-            if ((keys & WIN_KEY_ESCAPE) || (pressed & PAD_B)) inputs[n++] = OV_BACK;
-            if (getenv("PEN_DEBUG_MENU_INPUT") && n == 0) {
-                /* development: PEN_DEBUG_MENU_INPUT=up,down,left,right,ok,back,next,prev,shot, one a pass;
-                   shot saves the screen as shown to PEN_MENU_SCREEN-<n>.bmp */
-                static const char *next;
-                static int shots;
-                char word[8];
-                int used = 0;
-                if (!next) next = getenv("PEN_DEBUG_MENU_INPUT");
-                if (*next && sscanf(next, "%7[a-z]%n", word, &used) == 1) {
-                    next += used;
-                    if (*next == ',') next++;
-                    LOGI(SUB_LAUNCHER, "PEN_DEBUG_MENU_INPUT: %s (page %d, row %d)", word, ov.page, ov.sel);
-                    if (strcmp(word, "up") == 0) inputs[n++] = OV_UP;
-                    else if (strcmp(word, "down") == 0) inputs[n++] = OV_DOWN;
-                    else if (strcmp(word, "left") == 0) inputs[n++] = OV_LEFT;
-                    else if (strcmp(word, "right") == 0) inputs[n++] = OV_RIGHT;
-                    else if (strcmp(word, "ok") == 0) inputs[n++] = OV_OK;
-                    else if (strcmp(word, "back") == 0) inputs[n++] = OV_BACK;
-                    else if (strcmp(word, "next") == 0) inputs[n++] = OV_PAGE_NEXT;
-                    else if (strcmp(word, "prev") == 0) inputs[n++] = OV_PAGE_PREV;
-                    else if (strcmp(word, "shot") == 0 && getenv("PEN_MENU_SCREEN")) {
-                        char shot[PEN_PATH_MAX];
-                        snprintf(shot, sizeof shot, "%s-%d.bmp", getenv("PEN_MENU_SCREEN"), shots++);
-                        renderer_save_screen(shot);
-                    }
-                }
-            }
-            for (int i = 0; i < n && r != OV_CLOSE && r != OV_QUIT && r != OV_LAUNCHER; i++) {
-                r = overlay_input(&ov, inputs[i]);
-                switch (r) {
-                case OV_RESET_KEYS:
-                    input_default_keys(ov.s.keys);
-                    /* fall through */
-                case OV_CHANGED: {
-                    /* a picture setting shows at once: the paused game's last frame is drawn again with it */
-                    bool picture = ov.s.scale != set.scale || ov.s.aspect != set.aspect || ov.s.improved_fonts != set.improved_fonts ||
-                                   ov.s.sharp_sprites != set.sharp_sprites || ov.s.smooth != set.smooth;
-                    if (ov.s.docked != set.docked) applet_set_docked(kn, ov.s.docked);
-                    set = ov.s;
-                    apply_settings(&set);
-                    if (picture && !renderer_refresh()) {
-                        /* no recorded frame to draw again: the paused game draws its next one (no input reaches it) */
-                        unsigned f0 = renderer_frames();
-                        uint64_t t0 = pen_now_ns();
-                        hid_input(&(pad_state){0});
-                        while (renderer_frames() == f0 && pen_now_ns() - t0 < 250000000u && kn->state == KS_RUNNING)
-                            renderer_service(4);
-                        LOGD(SUB_LAUNCHER, "picture setting: the game drew a frame with it (%u)", renderer_frames());
-                    }
-                    break;
-                }
-                case OV_REBIND:
-                    win_last_key();   /* drop the key that chose the row */
-                    break;
-                case OV_EDIT_PLAYER:
-                    win_text_entry(true);
-                    break;
-                case OV_OPEN_SAVES:
-                    if (!fs_mkdirs(kn->cfg.save_dir) || !win_open_folder(kn->cfg.save_dir))
-                        snprintf(ov.notice, sizeof ov.notice, "The saves folder couldn't be opened.");
-                    break;
-                case OV_EXPORT_SAVES:
-                case OV_IMPORT_SAVES:
-                    snprintf(ov.notice, sizeof ov.notice, "%s", r == OV_EXPORT_SAVES ? "Choose where to export the saves."
-                                                                                    : "Choose the folder to import from.");
-                    picking = r;
-                    win_pick_folder();
-                    break;
-                case OV_RECOMPILE_NEXT:
-                    if (!rdir[0] || !recomp_request_rebuild(rdir))
-                        snprintf(ov.notice, sizeof ov.notice, "This game has no recompiled code folder, so a recompile can't be requested.");
-                    break;
-                default:
-                    break;
-                }
-                if (ov.rebinding >= 0 || ov.editing || picking != OV_NOTHING) break;   /* the rest waits */
-            }
-            if (r == OV_CLOSE || r == OV_QUIT || r == OV_LAUNCHER) {
-                menu = false;
-                swallow = true;   /* the buttons that closed the menu don't reach the game */
-                renderer_set_overlay(NULL, 0, 0);
-                sound_set_paused(false);
-                save_settings(&set);
-                if (r != OV_CLOSE) {
-                    relaunch = r == OV_LAUNCHER;
-                    renderer_shutdown();
-                    kernel_request_stop(kn, r == OV_LAUNCHER ? "back to the launcher" : "quit from the in-game menu");
-                    break;
-                }
-            }
+        open = ovh_is_open();
+        if (open && !was_open) sound_set_paused(true);
+        if (!open && was_open) {
+            sound_set_paused(false);
+            renderer_set_overlay_layer(NULL, 0, 0, 0, 0, NULL, false);
+            swallow = true;   /* the buttons that closed the overlay don't reach the game */
+            cp.dirty = true;  /* a page of choices under it shows again */
         }
-        if (!menu && !choosing && have_canvas && applet_web_pending(kn, &waiting)) {
+        was_open = open;
+        if (open) {   /* drawn over the game's last frame; the game itself waits */
+            int pw, ph;
+            ovh_layer L;
+            if (getenv("PEN_DEBUG_MENU_INPUT")) debug_menu_input();
+            hid_input(&(pad_state){0});
+            if (P.picture) {
+                P.picture = false;
+                redraw_picture(kn);
+            }
+            win_pixel_size(&pw, &ph);
+            if (ovh_compose(pw, ph, &L)) {
+                const uint8_t dim[4] = {L.dim_r, L.dim_g, L.dim_b, L.dim_a};
+                renderer_set_overlay_layer(L.layer, L.x, L.y, L.w, L.h, dim, L.changed);
+            }
+            renderer_redraw();
+            if (!P.set.vsync) pen_sleep_ns(10000000u);
+            stall_since = 0;
+            continue;
+        }
+        if (!choosing && applet_web_pending(kn, &waiting)) {
+            win_mouse stale;
+            win_take_mouse(&stale);   /* a click in the game before the page doesn't choose on it */
             choice_page_open(&cp, &waiting);   /* the game waits on its page until the player chooses */
+            {   /* its header is the overlay's */
+                const ov_def *def = overlay_ok ? ovh_overlay()->def : NULL;
+                snprintf(cp.initials, sizeof cp.initials, "%s", def ? def->initials : "NS");
+                snprintf(cp.game, sizeof cp.game, "%s", def ? def->game : "Prinny 1â¢" "2: Exploded and Reloaded");
+                snprintf(cp.title, sizeof cp.title, "%s", def ? def->title : "Penguin Explosion");
+            }
             choice_shown = pen_now_ns();
             choosing = true;
             choice_pages++;
-        } else if (!menu && choosing) {
+        } else if (choosing) {
             int inputs[5], n = 0, r = CHOICE_NONE;
             if (pad_script) input_virtual_script(pad_script, choice_pages, (pen_now_ns() - choice_shown) / 1000000u);
             if (getenv("PEN_WEB_SHOW") && pen_now_ns() - choice_shown > strtoull(getenv("PEN_WEB_SHOW"), NULL, 10) * 1000000u)
-                inputs[n++] = OV_OK;
-            if ((keys & WIN_KEY_UP) || (pressed & PAD_UP)) inputs[n++] = OV_UP;
-            if ((keys & WIN_KEY_DOWN) || (pressed & PAD_DOWN)) inputs[n++] = OV_DOWN;
-            if ((keys & WIN_KEY_ENTER) || (pressed & PAD_A)) inputs[n++] = OV_OK;
-            if ((keys & WIN_KEY_ESCAPE) || (pressed & PAD_B)) inputs[n++] = OV_BACK;
+                inputs[n++] = CHOICE_OK;
+            if ((keys & WIN_KEY_UP) || (pressed & PAD_UP)) inputs[n++] = CHOICE_UP;
+            if ((keys & WIN_KEY_DOWN) || (pressed & PAD_DOWN)) inputs[n++] = CHOICE_DOWN;
+            if ((keys & WIN_KEY_ENTER) || (pressed & PAD_A)) inputs[n++] = CHOICE_OK;
+            if ((keys & WIN_KEY_ESCAPE) || (pressed & PAD_B)) inputs[n++] = CHOICE_BACK;
             for (int i = 0; i < n && r == CHOICE_NONE; i++) r = choice_page_input(&cp, inputs[i]);
+            {   /* the mouse */
+                win_mouse m;
+                int pw, ph;
+                win_take_mouse(&m);
+                win_pixel_size(&pw, &ph);
+                if (r == CHOICE_NONE && (m.moved || m.clicked || m.wheel != 0))
+                    r = choice_page_mouse(&cp, pw, ph, m.x, m.y, m.moved, m.clicked, m.wheel);
+            }
             if (r != CHOICE_NONE) {
                 applet_web_answer(kn, r);
                 choosing = false;
                 swallow = true;   /* the button that chose doesn't reach the game */
-                renderer_set_overlay(NULL, 0, 0);
+                renderer_set_overlay_layer(NULL, 0, 0, 0, 0, NULL, false);
+                canvas_free(&page);   /* nothing of the page is kept while the game runs */
+                ui_text_flush();
+                uip_flush();
             }
         }
-        if (!menu && choosing) {   /* drawn over the game's last frame; the game itself waits */
-            pad_state none = {0};
-            hid_input(&none);
-            cp.pad_mode = input_pad_used();
-            {
-                char pages[16];
-                input_pad_names(cp.pad_ok, cp.pad_back, pages, sizeof cp.pad_ok);
+        if (choosing) {   /* drawn over the game's last frame; the game itself waits */
+            int pw, ph, family, ok, back;
+            const char *ok_name, *back_name;
+            ov_layer L;
+            bool changed;
+            hid_input(&(pad_state){0});
+            /* the prompts: the keyboard's, or the controller's A and B in the game's Button style */
+            family = input_pad_used() ? play_pad_family(&P, UIP_FAMILY_XBOX) : UIP_FAMILY_KEYBOARD;
+            input_pad_buttons(&ok_name, &back_name);
+            ok = uip_pad_from_name(ok_name) >= 0 ? uip_pad_from_name(ok_name) : UIP_PAD_EAST;
+            back = uip_pad_from_name(back_name) >= 0 ? uip_pad_from_name(back_name) : UIP_PAD_SOUTH;
+            if (family != cp.family || ok != cp.pad_ok || back != cp.pad_back) {
+                cp.family = family;
+                cp.pad_ok = ok;
+                cp.pad_back = back;
+                cp.dirty = true;
             }
-            choice_page_draw(&cp, &cv);
-            if (getenv("PEN_MENU_SHOT")) {   /* development: the page as drawn */
+            win_pixel_size(&pw, &ph);
+            choice_page_layer(pw, ph, &L);
+            if (!page.px || page.w != L.w || page.h != L.h) {
+                if (!canvas_resize(&page, L.w, L.h)) LOGE(SUB_LAUNCHER, "no memory for the page of choices");
+                cp.dirty = true;
+            }
+            changed = cp.dirty && page.px;
+            if (changed) {   /* drawn again only when it changed */
+                canvas_clear(&page, ui_rgba(0, 0, 0, 0));
+                choice_page_draw(&cp, &page, pw, ph);
+            }
+            if (changed && getenv("PEN_MENU_SHOT")) {   /* development: the window with the page */
                 char shot[PEN_PATH_MAX];
-                snprintf(shot, sizeof shot, "%s-choices.bmp", getenv("PEN_MENU_SHOT"));
-                canvas_save_bmp(&cv, shot);
+                snprintf(shot, sizeof shot, "%s-choices-%d.bmp", getenv("PEN_MENU_SHOT"), choice_pages);
+                renderer_capture_next(shot);
             }
-            renderer_set_overlay(cv.px, cv.w, cv.h);
-            renderer_redraw();
-            if (!set.vsync) pen_sleep_ns(10000000u);
-            stall_since = 0;
-            continue;
-        }
-        if (menu) {
-            pad_state none = {0};
-            hid_input(&none);
-            ov.pad_mode = input_pad_used();
-            input_pad_names(ov.pad_ok, ov.pad_back, ov.pad_pages, sizeof ov.pad_ok);
-            /* drawn (about 10 ms in software) and uploaded only when something on it changed: every
-               frame, it delayed the next press */
-            if (ov_stale || memcmp(&ov, &ov_shown, sizeof ov) != 0) {
-                overlay_draw(&ov, &cv);
-                if (getenv("PEN_MENU_SHOT")) {   /* development: the menu as drawn, <path>-<page>.bmp */
-                    char shot[PEN_PATH_MAX];
-                    snprintf(shot, sizeof shot, "%s-%d.bmp", getenv("PEN_MENU_SHOT"), ov.page);
-                    canvas_save_bmp(&cv, shot);
-                }
-                renderer_set_overlay(cv.px, cv.w, cv.h);
-                ov_shown = ov;
-                ov_stale = false;
+            if (page.px) {
+                const uint8_t dim[4] = {L.dim_r, L.dim_g, L.dim_b, L.dim_a};
+                renderer_set_overlay_layer(page.px, L.x, L.y, L.w, L.h, dim, changed);
             }
             renderer_redraw();
-            if (!set.vsync) pen_sleep_ns(10000000u);
+            if (!P.set.vsync) pen_sleep_ns(10000000u);
             stall_since = 0;
             continue;
         }
@@ -1664,7 +1710,9 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
             }
         }
     }
-    if (have_canvas) canvas_free(&cv);
+    canvas_free(&page);
+    win_set_event_hook(NULL);
+    if (overlay_ok) ovh_shutdown();
 }
 
 static void recompile_progress(const char *what, int done, int total, void *user)
@@ -1679,16 +1727,16 @@ int launcher_play(storage *exefs, storage *rom, uint64_t title_id, const char *i
     char msg[256], where[200], hints_dir[PEN_PATH_MAX] = "", rdir[PEN_PATH_MAX] = "";
     kernel *kn = calloc(1, sizeof *kn);
     kernel_config cfg;
-    overlay_settings set;
+    game_settings set;
     int rc = 1, native_modules = 0;
     clock_t t0;
 
     memset(&cfg, 0, sizeof cfg);
     cfg.romfs = rom;
     cfg.title_id = title_id;
-    load_settings(&set);   /* what the game reads at boot */
-    cfg.language = (uint32_t)overlay_language_pick(set.language, launcher_setting_languages(po->languages));   /* one this version has */
-    LOGI(SUB_LAUNCHER, "console language: %s", overlay_language_names[cfg.language]);
+    settings_read(load_config(), &set);   /* what the game reads at boot */
+    cfg.language = (uint32_t)settings_language_pick(set.language, launcher_setting_languages(po->languages));   /* one this version has */
+    LOGI(SUB_LAUNCHER, "console language: %s", settings_language_names[cfg.language]);
     snprintf(cfg.nickname, sizeof cfg.nickname, "%s", set.player);
     {
         char saves[PEN_PATH_MAX];
@@ -1733,9 +1781,9 @@ int launcher_play(storage *exefs, storage *rom, uint64_t title_id, const char *i
         t0 = clock();
         if (po->windowed) {
             char wmsg[256];
-            overlay_settings ws;
-            static const int win_w[OVERLAY_ASPECTS] = {1280, 1680, 1920}, win_h[OVERLAY_ASPECTS] = {720, 720, 540};
-            load_settings(&ws);   /* the window opens in the picture's shape */
+            game_settings ws;
+            static const int win_w[SETTINGS_ASPECTS] = {1280, 1680, 1920}, win_h[SETTINGS_ASPECTS] = {720, 720, 540};
+            settings_read(load_config(), &ws);   /* the window opens in the picture's shape */
             if (!win_open("Penguin Explosion", win_w[ws.aspect], win_h[ws.aspect], po->verbose, wmsg, sizeof wmsg)) {
                 snprintf(kn->why, sizeof kn->why, "%s", wmsg);
             } else if (!renderer_init(wmsg, sizeof wmsg)) {
@@ -1753,6 +1801,8 @@ int launcher_play(storage *exefs, storage *rom, uint64_t title_id, const char *i
                 win_close();
                 if (relaunch && !launcher_spawn_self())
                     LOGW(SUB_LAUNCHER, "can't start the launcher again");
+                if (restart && !spawn_game(id))
+                    LOGW(SUB_LAUNCHER, "can't start the game again");
             }
         } else {
             kernel_run(kn, po->steps);
@@ -2083,6 +2133,10 @@ int launcher_play_title(const char *which)
     char line[256], id[64] = "";
     int game = strcmp(which, "prinny2") == 0 ? 1 : strcmp(which, "prinny1") == 0 ? 0 : -1, n;
     launcher_play_opts po = {0, false, false, false, true, false, 0};
+    if (game < 0 && install_find(which, &ig)) {   /* a version's id (Restart game) */
+        LOGI(SUB_LAUNCHER, "playing %s from %s (--play)", ig.id, ig.dir);
+        return boot_installed(&ig, &po);
+    }
     if (game < 0) {
         fprintf(stderr, "--play takes prinny1 or prinny2\n");
         return 2;

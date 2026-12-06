@@ -16,18 +16,25 @@
 /* Keyboard actions, in this order: Up Down Left Right A B X Y L R ZL ZR Plus Minus. */
 #define INPUT_KEYS 14
 void input_default_keys(int keys[INPUT_KEYS]);
-/* The keyboard bindings (SDL scancodes). The gamepad acts by position, as a Switch controller
-   (right = A, bottom = B), whatever is printed on its buttons. */
+/* The keyboard bindings (SDL scancodes). */
 void input_configure(const int keys[INPUT_KEYS]);
+/* The same by name, as the overlay saves them (SDL's scancode names: "X", "Return"); an empty or
+   unknown name leaves the action without a key. */
+void input_configure_names(const char *const names[INPUT_KEYS]);
+/* The gamepad's bindings by name, as the overlay saves them: a button ("south", "east", "lb", "start",
+   "dpad_up" ...), a trigger ("lt", "rt") or a stick direction ("stick_l_up" ...); empty: none. By
+   default the gamepad acts by position, as a Switch controller (right = A, bottom = B), whatever is
+   printed on its buttons. The sticks and their clicks always stay the Switch's sticks. */
+void input_configure_pad(const char *const names[INPUT_KEYS]);
 
 /* Every SDL event the window receives (an SDL_Event *). */
 void input_event(const void *sdl_event);
 void input_read(pad_state *out);
 void input_close(void);
-/* For the in-game menu's shortcuts: whether the gamepad was used last (rather than the keyboard),
-   and what its own buttons are called: the one acting as A, as B, and the shoulder buttons. */
+/* For the pages' prompts: whether the gamepad was used last (rather than the keyboard), and the
+   controller inputs acting as A and B, by the overlay's names ("east", "south", "lt" ...). */
 bool input_pad_used(void);
-void input_pad_names(char *ok, char *back, char *pages, size_t cap);
+void input_pad_buttons(const char **ok, const char **back);
 
 /* Development (PEN_PAD_SCRIPT): a virtual SDL gamepad that becomes the controller, and its buttons for
    a moment of a page: script "<page>/<ms>:<button>,..." (pages counted from 1, ms since the page opened,

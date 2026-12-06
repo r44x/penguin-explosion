@@ -1,227 +1,281 @@
-/* The in-game menu: pages, navigation, settings changes, key rebinding, name entry, the actions it
-   asks of the game window, closing and quitting, and drawing every page without crashing. */
+/* The in-game overlay (no SDL) with Penguin Explosion's own program/overlay.json: the settings keep
+   0.1's ini keys and defaults, the game's lists and texts come from the host, the Player name row
+   types, every tab draws at every size; then launcher/settings.c (reading the ini, moving 0.1's key
+   bindings, the language pick) and the game's page of choices (its save slots). */
 #include "test.h"
 
 #include "launcher/choice_page.h"
-#include "launcher/overlay.h"
+#include "launcher/settings.h"
+#include "ui/overlay.h"
+#include "ui/overlay_internal.h"
+#include "ui/ui_prompts.h"
 
-#include <string.h>
+extern const char pen_overlay_json[];
+extern const size_t pen_overlay_json_len;
 
-static const char *name_of(int key) { return key == 27 ? "X" : "some key"; }
+static char last_action[64];
+
+static int t_list(void *user, const char *source, int player, ov_choice *out, int cap)
+{
+    (void)user;
+    (void)player;
+    (void)cap;
+    if (strcmp(source, "languages") == 0) {   /* a version with English (US) and French */
+        snprintf(out[0].label, sizeof out[0].label, "English (US)");
+        snprintf(out[0].value, sizeof out[0].value, "1");
+        snprintf(out[1].label, sizeof out[1].label, "French");
+        snprintf(out[1].value, sizeof out[1].value, "2");
+        return 2;
+    }
+    if (strcmp(source, "frame_rates") == 0) {
+        snprintf(out[0].label, sizeof out[0].label, "Original (30 FPS)");
+        snprintf(out[0].value, sizeof out[0].value, "0");
+        snprintf(out[1].label, sizeof out[1].label, "60 FPS");
+        snprintf(out[1].value, sizeof out[1].value, "60");
+        return 2;
+    }
+    return -1;
+}
+
+static bool t_text(void *user, const char *source, char *out, size_t cap)
+{
+    (void)user;
+    snprintf(out, cap, "%s", strcmp(source, "recompile_state") == 0 ? "Native code loaded for 1 of 1 modules." : "-");
+    return true;
+}
+
+static bool t_has_action(void *user, const char *action)
+{
+    (void)user;
+    return strcmp(action, "launcher") != 0;
+}
+
+static void t_action(void *user, const char *action, int player)
+{
+    (void)user;
+    (void)player;
+    snprintf(last_action, sizeof last_action, "%s", action);
+}
+
+static void open_overlay(overlay *o, ov_def *d, config *c)
+{
+    char err[256] = "";
+    ov_host h;
+    CHECK(ov_def_load(d, pen_overlay_json, pen_overlay_json_len, err, sizeof err));
+    if (err[0]) fprintf(stderr, "overlay.json: %s\n", err);
+    memset(&h, 0, sizeof h);
+    h.list = t_list;
+    h.text = t_text;
+    h.has_action = t_has_action;
+    h.action = t_action;
+    config_init(c);
+    overlay_init(o, d, &h, c);
+    overlay_open(o);
+}
+
+static void test_definition(void)
+{
+    /* every 0.1 setting, under the same ini key with the same default */
+    static const char *const kept[][2] = {
+        {"video_fullscreen", "0"}, {"video_vsync", "1"}, {"video_smooth", "1"}, {"video_scale", "1"},
+        {"video_improved_fonts", "1"}, {"video_sharp_sprites", "0"}, {"video_frame_rate", "0"}, {"video_aspect", "0"},
+        {"audio_volume", "100"}, {"controls_button_style", "0"}, {"game_language", "1"}, {"game_docked", "1"},
+        {"player_name", "Player"}, {"recomp_native", "1"},
+        /* the keyboard as 0.1 had it, and the pad by position as a Switch controller */
+        {"p1_key_up", "Up"}, {"p1_key_a", "X"}, {"p1_key_b", "Z"}, {"p1_key_plus", "Return"}, {"p1_key_minus", "Backspace"},
+        {"p1_pad_a", "east"}, {"p1_pad_b", "south"}, {"p1_pad_zl", "lt"}, {"p1_pad_plus", "start"}};
+    ov_def d;
+    config c;
+    overlay o;
+    char out[8192];
+    open_overlay(&o, &d, &c);
+    CHECK_STR(d.initials, "NS");
+    CHECK_STR(d.title, "Penguin Explosion");
+    CHECK(d.pauses && d.max_players == 1);
+    for (size_t i = 0; i < sizeof kept / sizeof kept[0]; i++) {
+        CHECK(ov_def_find_ini(&d, kept[i][0], NULL) != NULL);
+        CHECK_STR(overlay_value(&o, kept[i][0]), kept[i][1]);
+    }
+    /* the action ids launcher/settings.c reads the bindings by */
+    for (int i = 0; i < 14; i++) {
+        char k[32];
+        snprintf(k, sizeof k, "p1_key_%s", settings_action_ids[i]);
+        CHECK(ov_def_find_ini(&d, k, NULL) != NULL);
+    }
+    /* no Resolution or Input device row; Back to Launcher only when started from the launcher */
+    CHECK(ov_def_find_ini(&d, "video_resolution", NULL) == NULL && ov_def_find_ini(&d, "p1_device", NULL) == NULL);
+    /* RecompLauncher: the same keys, and none of the in-game-only rows */
+    CHECK(ov_def_manifest_settings(&d, out, sizeof out, 0));
+    CHECK(strstr(out, "\"video_aspect\"") && strstr(out, "\"audio_volume\"") && strstr(out, "\"recomp_native\""));
+    CHECK(!strstr(out, "player_name") && !strstr(out, "game_language"));
+    overlay_free(&o);
+    config_free(&c);
+    ov_def_free(&d);
+}
+
+static void test_rows(void)
+{
+    ov_def d;
+    config c;
+    overlay o;
+    ov_choice ch[OV_MAX_LIST];
+    char label[96];
+    open_overlay(&o, &d, &c);
+    /* the game's lists: its own languages, its own frame rate */
+    overlay_goto(&o, OV_TAB_GAME, 0, "language");
+    CHECK(ov_row_choices(&o, ov_vis_row(&o, o.focus), 0, ch, OV_MAX_LIST) == 2 && strcmp(ch[1].label, "French") == 0);
+    overlay_goto(&o, OV_TAB_VIDEO, 0, "framerate");
+    ov_row_value_label(&o, ov_vis_row(&o, o.focus), 0, label, sizeof label);
+    CHECK_STR(label, "Original (30 FPS)");
+    /* Improved fonts and Sprite filter show only at High */
+    overlay_goto(&o, OV_TAB_VIDEO, 0, "fonts");
+    CHECK(strcmp(ov_vis_row(&o, o.focus)->id, "fonts") != 0);
+    config_set(&c, "video_scale", "2");
+    overlay_close(&o);
+    overlay_open(&o);
+    overlay_goto(&o, OV_TAB_VIDEO, 0, "fonts");
+    CHECK(strcmp(ov_vis_row(&o, o.focus)->id, "fonts") == 0);
+    /* the player's name, typed */
+    overlay_goto(&o, OV_TAB_GAME, 0, "player");
+    overlay_nav(&o, OVN_OK);
+    CHECK(overlay_editing(&o));
+    overlay_text(&o, "s");
+    overlay_nav(&o, OVN_OK);
+    overlay_nav(&o, OVN_APPLY);
+    CHECK_STR(config_get(&c, "player_name", ""), "Players");
+    /* System: Restart is there, Back to Launcher isn't */
+    overlay_goto(&o, OV_TAB_SYSTEM, 0, "restart");
+    CHECK(strcmp(ov_vis_row(&o, o.focus)->id, "restart") == 0);
+    overlay_nav(&o, OVN_OK);   /* its confirmation, on Cancel */
+    CHECK(o.dlg == OVD_ACTION);
+    overlay_nav(&o, OVN_RIGHT);
+    overlay_nav(&o, OVN_OK);
+    CHECK_STR(last_action, "restart");
+    overlay_free(&o);
+    config_free(&c);
+    ov_def_free(&d);
+}
+
+static void test_drawing(void)
+{
+    static const int sizes[][2] = {{1280, 720}, {1920, 1080}, {3840, 2160}, {1680, 720}, {1920, 540}, {640, 360}};
+    ov_def d;
+    config c;
+    overlay o;
+    canvas cv;
+    open_overlay(&o, &d, &c);
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        CHECK(canvas_init(&cv, sizes[s][0], sizes[s][1]));
+        for (int t = 0; t < OV_TABS; t++) {
+            overlay_goto(&o, t, 0, NULL);
+            canvas_clear(&cv, ui_rgb(255, 0, 255));
+            overlay_draw(&o, &cv);
+            CHECK(o.nhits > 4);
+        }
+        canvas_free(&cv);
+    }
+    overlay_free(&o);
+    config_free(&c);
+    ov_def_free(&d);
+}
+
+static void test_settings(void)
+{
+    config c;
+    game_settings s;
+    config_init(&c);
+    settings_read(&c, &s);   /* nothing set: the defaults */
+    CHECK(!s.fullscreen && s.vsync && s.smooth && s.scale == 1 && s.improved_fonts && !s.sharp_sprites);
+    CHECK(s.frame_rate == 0 && s.aspect == 0 && s.volume == 100 && s.button_style == 0 && s.language == 1);
+    CHECK(s.docked && strcmp(s.player, "Player") == 0 && s.native);
+    config_set(&c, "video_scale", "4");      /* 3x and 4x were dropped: High */
+    config_set(&c, "video_frame_rate", "90");
+    config_set(&c, "video_aspect", "7");
+    config_set(&c, "audio_volume", "130");
+    config_set(&c, "player_name", "");
+    settings_read(&c, &s);
+    CHECK(s.scale == 2 && s.frame_rate == 0 && s.aspect == 0 && s.volume == 100 && strcmp(s.player, "Player") == 0);
+
+    /* 0.1's bindings move to the overlay's keys once; one set since stays */
+    config_set(&c, "key_a", "K");
+    config_set(&c, "key_b", "(none)");
+    config_set(&c, "key_up", "W");
+    config_set(&c, "p1_key_up", "I");
+    CHECK(settings_migrate_keys(&c));
+    CHECK_STR(config_get(&c, "p1_key_a", ""), "K");
+    CHECK(config_get(&c, "p1_key_b", NULL) == NULL);
+    CHECK_STR(config_get(&c, "p1_key_up", ""), "I");
+    CHECK(config_get(&c, "key_a", NULL) == NULL && config_get(&c, "key_up", NULL) == NULL);
+    CHECK(!settings_migrate_keys(&c));
+    config_free(&c);
+
+    CHECK(settings_language_pick(1, 1u << 1 | 1u << 2) == 1);
+    CHECK(settings_language_pick(4, 1u << 2 | 1u << 3) == 2);   /* no English (US): its first */
+    CHECK(settings_language_pick(4, 1u << 1 | 1u << 3) == 1);   /* German missing: English (US) */
+    CHECK(settings_language_pick(4, 0) == 4 && settings_language_pick(99, 0) == 1);   /* unknown: as set */
+}
+
+static void test_choice_page(void)
+{
+    /* the game's page of choices (its save slots), in the overlay's look: moving, scrolling, choosing,
+       closing, the entry's lines on one line, drawn at every size */
+    static const int sizes[][2] = {{1280, 720}, {1920, 1080}, {3840, 2160}, {640, 360}, {1920, 540}};
+    static web_choices wc;
+    static choice_page p;
+    canvas c;
+    ov_layer l;
+    wc.count = 12;
+    for (int k = 0; k < wc.count; k++) {
+        snprintf(wc.title[k], sizeof wc.title[k], "Slot %d", k + 1);
+        snprintf(wc.text[k], sizeof wc.text[k], "Stage %d\n(%d hours left)\nScore %d\n\n\n", k, 10 - k % 10, k * 100);
+    }
+    memset(&p, 0, sizeof p);
+    choice_page_open(&p, &wc);
+    snprintf(p.initials, sizeof p.initials, "NS");
+    snprintf(p.title, sizeof p.title, "Penguin Explosion");
+    CHECK(p.dirty);
+    CHECK(choice_page_input(&p, CHOICE_UP) == CHOICE_NONE && p.sel == 0 && p.scroll == 0);
+    for (int k = 0; k < 20; k++) choice_page_input(&p, CHOICE_DOWN);
+    CHECK(p.sel == 11 && p.scroll > 0);   /* the last card scrolled into view */
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        choice_page_layer(sizes[s][0], sizes[s][1], &l);
+        CHECK(l.w > 0 && l.h > 0 && l.x >= 0 && l.y >= 0 && l.x + l.w <= sizes[s][0] && l.y + l.h <= sizes[s][1]);
+        CHECK(l.dim_a > 0);
+        CHECK(canvas_init(&c, l.w, l.h));
+        canvas_clear(&c, ui_rgba(0, 0, 0, 0));
+        p.family = s % 2 ? UIP_FAMILY_SWITCH : UIP_FAMILY_KEYBOARD;
+        p.pad_ok = UIP_PAD_EAST;
+        p.pad_back = UIP_PAD_SOUTH;
+        choice_page_draw(&p, &c, sizes[s][0], sizes[s][1]);
+        CHECK(!p.dirty);
+        CHECK(c.px[((size_t)(l.h / 2) * (size_t)l.w + (size_t)(l.w / 2)) * 4 + 3] > 0);   /* the panel is there */
+        canvas_free(&c);
+    }
+    CHECK(choice_page_input(&p, CHOICE_OK) == 11);
+    CHECK(choice_page_input(&p, CHOICE_BACK) == CHOICE_CLOSED);
+    /* the mouse, at 1080p (the panel at 535, 243, 1x): the wheel scrolls to the top, hovering the
+       second card focuses it, a click chooses it; the close button goes back; outside the panel nothing */
+    CHECK(choice_page_mouse(&p, 1920, 1080, 10, 10, false, false, 40) == CHOICE_NONE && p.scroll == 0);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 535 + 300, 243 + 106 + 76 + 30, true, false, 0) == CHOICE_NONE && p.sel == 1);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 535 + 300, 243 + 106 + 76 + 30, false, true, 0) == 1);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 535 + 300, 243 + 106 + 70, true, true, 0) == CHOICE_NONE);   /* between cards */
+    CHECK(choice_page_mouse(&p, 1920, 1080, 535 + 850 - 34, 243 + 34, true, false, 0) == CHOICE_NONE && p.hover_close);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 535 + 850 - 34, 243 + 34, false, true, 0) == CHOICE_CLOSED);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 100, 100, true, true, 0) == CHOICE_NONE);
+    CHECK(choice_page_mouse(&p, 1920, 1080, 10, 10, false, false, -100) == CHOICE_NONE && p.scroll > 0);   /* down to the end */
+    for (int k = 0; k < 20; k++) choice_page_input(&p, CHOICE_UP);
+    CHECK(p.sel == 0 && p.scroll == 0);
+    wc.count = 0;   /* nothing to choose: OK closes */
+    choice_page_open(&p, &wc);
+    CHECK(choice_page_input(&p, CHOICE_OK) == CHOICE_CLOSED);
+}
 
 int main(void)
 {
-    overlay o;
-    overlay_settings s;
-    canvas c;
-    int rows;
-
-    memset(&s, 0, sizeof s);
-    s.vsync = s.smooth = s.native = s.docked = true;
-    s.volume = 100;
-    s.scale = 1;
-    s.language = 1;
-    for (int i = 0; i < OVERLAY_KEYS; i++) s.keys[i] = 100 + i;
-    strcpy(s.player, "Player");
-
-    overlay_open(&o, &s, "Prinny", "prinny1-west-1.0.3");
-    o.key_name = name_of;
-    CHECK(o.page == OV_PAGE_VIDEO && o.sel == overlay_rows(OV_PAGE_VIDEO));   /* opens on Resume */
-    CHECK(overlay_input(&o, OV_OK) == OV_CLOSE);
-    CHECK(overlay_input(&o, OV_BACK) == OV_CLOSE);
-
-    /* video: toggles */
-    o.sel = 0;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.fullscreen);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && !o.s.fullscreen);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && !o.s.fullscreen);   /* Off is the left end */
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == 1);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.vsync);         /* On is the right end */
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && !o.s.vsync);
-
-    /* video: internal resolution Original (1x) or High (2x), Left stops at Original, OK cycles back */
-    o.sel = 3;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.scale == 2 && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && o.s.scale == 1);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.scale == 1);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.scale == 2);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.scale == 2);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.scale == 1);
-
-    /* video: improved fonts and the sprite filter: passed over and fixed at 1x, chosen above it */
-    o.sel = 3;
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == 6);
-    CHECK(overlay_input(&o, OV_UP) == OV_NOTHING && o.sel == 3);
-    o.sel = 4;
-    CHECK(overlay_input(&o, OV_OK) == OV_NOTHING && !o.s.improved_fonts);
-    o.s.scale = 2;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.improved_fonts && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && !o.s.improved_fonts);
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == 5);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.sharp_sprites && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && !o.s.sharp_sprites);
-    o.s.scale = 1;
-
-    /* video: frame rate; a game at 60 gets Original / 120 / 240 / 360, a slower one 60 as well */
-    o.sel = 6;
-    o.game_fps = 60;
-    o.display_hz = 144;
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.frame_rate == 120 && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.frame_rate == 240 && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.frame_rate == 360);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.frame_rate == 360);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.frame_rate == 0);
-    o.game_fps = 30;
-    o.display_hz = 60;
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.frame_rate == 60);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.frame_rate == 120);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && o.s.frame_rate == 60);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && o.s.frame_rate == 0);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING);
-
-    /* video: aspect ratio, the last row; arrows stop at the ends, OK cycles; it applies at once */
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == 7 && overlay_rows(OV_PAGE_VIDEO) == 8);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.aspect == OVERLAY_ASPECT_16_9);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.aspect == OVERLAY_ASPECT_21_9 && !o.notice[0]);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.aspect == OVERLAY_ASPECT_32_9);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.aspect == OVERLAY_ASPECT_32_9);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.aspect == OVERLAY_ASPECT_16_9);
-    CHECK(strcmp(overlay_aspect_names[OVERLAY_ASPECT_21_9], "21:9") == 0);
-    o.sel = 1;
-
-    /* pages turn and wrap; the buttons at the bottom are a row: Left/Right move along it, Up leaves it
-       for the last row, Down from the last row comes back to Resume; a page turn keeps the button */
-    CHECK(overlay_input(&o, OV_PAGE_PREV) == OV_NOTHING && o.page == OV_PAGE_RECOMPILE && o.sel == 0);
-    CHECK(overlay_input(&o, OV_PAGE_NEXT) == OV_NOTHING && o.page == OV_PAGE_VIDEO);
-    o.sel = overlay_rows(OV_PAGE_VIDEO) + 2;   /* Quit Game */
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.page == OV_PAGE_VIDEO && o.sel == overlay_rows(OV_PAGE_VIDEO) + 2);
-    CHECK(overlay_input(&o, OV_OK) == OV_QUIT);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.sel == overlay_rows(OV_PAGE_VIDEO) + 1);
-    CHECK(overlay_input(&o, OV_OK) == OV_LAUNCHER);
-    CHECK(overlay_input(&o, OV_UP) == OV_NOTHING && o.sel == overlay_rows(OV_PAGE_VIDEO) - 1);
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == overlay_rows(OV_PAGE_VIDEO));
-    o.sel = overlay_rows(OV_PAGE_VIDEO) + 2;
-    CHECK(overlay_input(&o, OV_PAGE_NEXT) == OV_NOTHING && o.page == OV_PAGE_AUDIO && o.sel == overlay_rows(OV_PAGE_AUDIO) + 2);
-
-    /* audio: volume in tens, from 0 to 100 */
-    o.sel = 0;
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && o.s.volume == 90);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.volume == 100);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.volume == 100);
-    for (int i = 0; i < 12; i++) overlay_input(&o, OV_LEFT);
-    CHECK(o.s.volume == 0);
-
-    /* controls: the layout, rebinding (a key does one thing), cancelling, reset */
-    overlay_input(&o, OV_PAGE_NEXT);
-    CHECK(o.page == OV_PAGE_CONTROLS && o.sel == 0);   /* button style: Switch, Xbox, PlayStation; stops at the ends */
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.button_style == 0);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.button_style == 1);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.button_style == 2);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.button_style == 2);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.button_style == 0);
-    o.sel = 1 + 4;   /* A */
-    CHECK(overlay_input(&o, OV_OK) == OV_REBIND && o.rebinding == 4);
-    CHECK(overlay_input(&o, OV_DOWN) == OV_NOTHING && o.sel == 5);   /* ignored while waiting */
-    overlay_set_key(&o, o.rebinding, 105);   /* B's key */
-    CHECK(o.rebinding < 0 && o.s.keys[4] == 105 && o.s.keys[5] == 104);
-    o.sel = 1;
-    CHECK(overlay_input(&o, OV_OK) == OV_REBIND);
-    overlay_set_key(&o, o.rebinding, 27);
-    CHECK(o.s.keys[0] == 27 && strstr(o.notice, "Up is now X"));
-    CHECK(overlay_input(&o, OV_OK) == OV_REBIND);
-    overlay_set_key(&o, o.rebinding, -1);   /* cancelled */
-    CHECK(o.rebinding < 0 && o.s.keys[0] == 27);
-    o.sel = 1 + OVERLAY_KEYS;
-    CHECK(overlay_input(&o, OV_OK) == OV_RESET_KEYS);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.page == OV_PAGE_AUDIO);   /* rows without a value turn the page */
-
-    /* game: language stops at the ends, OK cycles; docked, the name */
-    o.page = OV_PAGE_GAME;
-    o.sel = 0;
-    CHECK(overlay_input(&o, OV_LEFT) == OV_CHANGED && o.s.language == 0);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.language == 0);
-    o.s.language = OVERLAY_LANGUAGES - 1;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.language == 0);
-    /* a version with English (US), French and English (UK) offers only those */
-    o.languages = 1u << 1 | 1u << 2 | 1u << 12;
-    o.s.language = 1;
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.language == 2);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.language == 12);
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_NOTHING && o.s.language == 12);
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && o.s.language == 1);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.language == 1);
-    o.s.language = 4;   /* Italian, set for another game: this one shows and starts in English (US) */
-    CHECK(overlay_language_pick(o.s.language, o.languages) == 1);
-    CHECK(overlay_input(&o, OV_LEFT) == OV_NOTHING && o.s.language == 4);   /* already the first */
-    CHECK(overlay_input(&o, OV_RIGHT) == OV_CHANGED && o.s.language == 2);  /* the next after English (US) */
-    CHECK(overlay_language_pick(4, 1u << 2 | 1u << 3) == 2);   /* no English (US): its first */
-    CHECK(overlay_language_pick(4, 0) == 4 && overlay_language_pick(99, 0) == 1);   /* unknown: as set */
-    o.languages = 0;
-    o.sel = 1;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && !o.s.docked);
-    o.sel = 2;
-    CHECK(overlay_input(&o, OV_OK) == OV_EDIT_PLAYER && o.editing);
-    for (int i = 0; i < 10; i++) overlay_backspace(&o);
-    overlay_type(&o, "Ka\x01z\xC3\xA9");   /* control and non-ASCII bytes are left out */
-    CHECK(strcmp(o.s.player, "Kaz") == 0);
-    overlay_type(&o, "0123456789012345678901234567890123456789");
-    CHECK(strlen(o.s.player) == sizeof o.s.player - 1);
-    CHECK(overlay_end_edit(&o, true) == OV_CHANGED && !o.editing);
-    CHECK(overlay_input(&o, OV_OK) == OV_EDIT_PLAYER);
-    for (int i = 0; i < 40; i++) overlay_backspace(&o);
-    CHECK(overlay_end_edit(&o, true) == OV_CHANGED && strcmp(o.s.player, "Player") == 0);   /* never empty */
-
-    /* saves and recompiler: actions */
-    o.page = OV_PAGE_SAVES;
-    for (int i = 0; i < 3; i++) {
-        o.sel = i;
-        CHECK(overlay_input(&o, OV_OK) == (i == 0 ? OV_OPEN_SAVES : i == 1 ? OV_EXPORT_SAVES : OV_IMPORT_SAVES));
-    }
-    o.page = OV_PAGE_RECOMPILE;
-    o.sel = 0;
-    CHECK(overlay_input(&o, OV_OK) == OV_CHANGED && !o.s.native);
-    o.sel = 1;
-    CHECK(overlay_input(&o, OV_OK) == OV_RECOMPILE_NEXT);
-
-    /* the original settings aren't touched until the caller takes o.s */
-    CHECK(s.volume == 100 && !s.fullscreen && s.vsync && s.docked && s.native && strcmp(s.player, "Player") == 0);
-
-    /* drawing every page: the launcher's purple panel, from edge to edge */
-    CHECK(canvas_init(&c, OVERLAY_W, OVERLAY_H));
-    snprintf(o.recompile, sizeof o.recompile, "Native code: 5 of 5 modules");
-    snprintf(o.save_dir, sizeof o.save_dir, "C:/somewhere/saves/prinny1-west-1.0.3");
-    for (int p = 0; p < OV_PAGES; p++) {
-        o.page = p;
-        rows = overlay_rows(p);
-        CHECK(rows > 0);
-        o.sel = rows;
-        overlay_draw(&o, &c);
-        {
-            const uint8_t *mid = c.px + ((size_t)(OVERLAY_H / 2) * OVERLAY_W + 4) * 4;
-            const uint8_t *top = c.px + ((size_t)3 * OVERLAY_W + 3) * 4;
-            CHECK(mid[2] > mid[0] && mid[2] > mid[1] && mid[2] > 30);
-            CHECK(top[2] > top[0] && top[2] > top[1] && top[2] > 60);
-        }
-    }
-    {   /* the game's page of choices (its save slots): moving, scrolling, choosing, closing */
-        static web_choices wc;
-        static choice_page p;
-        wc.count = 12;
-        for (int k = 0; k < wc.count; k++) {
-            snprintf(wc.title[k], sizeof wc.title[k], "Slot %d", k + 1);
-            snprintf(wc.text[k], sizeof wc.text[k], "Stage %d\nScore %d\n\n\n", k, k * 100);
-        }
-        choice_page_open(&p, &wc);
-        CHECK(choice_page_input(&p, OV_UP) == CHOICE_NONE && p.sel == 0 && p.scroll == 0);
-        for (int k = 0; k < 20; k++) choice_page_input(&p, OV_DOWN);
-        CHECK(p.sel == 11 && p.scroll > 0);   /* the last card scrolled into view */
-        choice_page_draw(&p, &c);
-        CHECK(choice_page_input(&p, OV_OK) == 11);
-        CHECK(choice_page_input(&p, OV_BACK) == CHOICE_CLOSED);
-        for (int k = 0; k < 20; k++) choice_page_input(&p, OV_UP);
-        CHECK(p.sel == 0 && p.scroll == 0);
-        choice_page_draw(&p, &c);
-    }
-    canvas_free(&c);
+    test_definition();
+    test_rows();
+    test_drawing();
+    test_settings();
+    test_choice_page();
     TEST_DONE();
 }

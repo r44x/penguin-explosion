@@ -14,7 +14,7 @@ Play *Prinny: Can I Really Be the Hero?* and *Prinny 2: Dawn of Operation Pantie
 - A higher internal resolution, sharper fonts and an optional sharp sprite filter
 - Smoother motion: up to 360 frames a second, with frames drawn in between (the game keeps its own pace)
 - Button pictures to match your controller: Switch, Xbox or PlayStation
-- An in-game menu for all of it, plus controls, docked or handheld mode, language, your player name and save import and export
+- An in-game menu (F1) for all of it, plus controls for keyboard and gamepad, docked or handheld mode, language, your player name and save import and export as a .zip
 
 Penguin Explosion is still in progress: expect rough edges.
 
@@ -56,7 +56,7 @@ Linux builds are made and tested automatically, but no one has played on Linux y
 | ZL / ZR | 1 / 2 | LT / RT (L2 / R2) |
 | + / − | Enter / Backspace | Start / Back |
 
-The gamepad's face buttons act by position, as on a Switch controller, whatever is printed on them. **F11** switches full screen. Rebind under **F1 → Controls**.
+By default the gamepad's face buttons act by position, as on a Switch controller, whatever is printed on them. **F11** switches full screen. Rebind keys and gamepad buttons under **F1 → Controls**.
 
 Your settings, saves and prepared games are kept in `%APPDATA%\Penguin Explosion` on Windows and `~/.local/share/penguin-explosion` on Linux (next to the program with the portable zip).
 
@@ -66,6 +66,6 @@ Building, the command line and the code layout are in [program/docs/DEVELOPMENT.
 
 ## Licence
 
-Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), and the launcher font is [Lato](https://www.latofonts.com/) (SIL Open Font License 1.1). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
+Penguin Explosion is MIT-licensed. It uses [SDL3](https://libsdl.org) (zlib) and [TinyCC](https://github.com/TinyCC/tinycc) (LGPL), the fonts Lato, Inter Tight, Space Grotesk and JetBrains Mono (SIL Open Font License 1.1), and Kenney's Input Prompts (CC0). Details are in [DEVELOPMENT.md](program/docs/DEVELOPMENT.md#licences).
 
 Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. *Prinny* is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo.

@@ -1,0 +1,100 @@
+{
+  "header": {"initials": "NS", "game": "Prinny 1•2: Exploded and Reloaded", "title": "Penguin Explosion", "pauses": true},
+  "players": {"max": 1, "per_player_prompts": false},
+  "about": {
+    "version": "",
+    "licences": "Penguin Explosion (MIT), SDL3 (zlib), TinyCC (LGPL), Lato, Inter Tight, Space Grotesk and JetBrains Mono (OFL), Kenney Input Prompts (CC0).",
+    "disclaimer": "Penguin Explosion is an independent fan project. It is not affiliated with, endorsed by or sponsored by Nippon Ichi Software, NIS America, Engine Software or Nintendo. Prinny is © Nippon Ichi Software; Nintendo Switch is a trademark of Nintendo."
+  },
+  "tabs": {
+    "video": [
+      {"builtin": "window_mode", "id": "fullscreen", "ini": "video_fullscreen", "default": "0",
+       "sub": "F11 also switches it.", "help": "Windowed, or borderless full screen the size of your display.",
+       "choices": [{"label": "Windowed", "value": "0"}, {"label": "Borderless", "value": "1"}]},
+      {"builtin": "vsync", "sub": "Waits for the display, so the picture doesn't tear.",
+       "help": "Waits for the display, so the picture doesn't tear."},
+      {"type": "segmented", "id": "smooth", "label": "Scaling", "ini": "video_smooth", "default": "1",
+       "sub": "How the picture is stretched to the window.", "help": "How the picture is stretched to the window: smooth, or sharp pixels.",
+       "choices": [{"label": "Smooth", "value": "1"}, {"label": "Sharp", "value": "0"}]},
+      {"type": "segmented", "id": "scale", "label": "Internal resolution", "ini": "video_scale", "default": "1",
+       "sub": "Smooths edges and turning sprites; they keep their own detail.",
+       "help": "What the game draws at. Original is the console's own 960x544; High draws it twice as large.",
+       "choices": [{"label": "Original", "value": "1"}, {"label": "High", "value": "2"}]},
+      {"type": "toggle", "id": "fonts", "label": "Improved fonts", "ini": "video_improved_fonts", "default": "1",
+       "sub": "The game's font drawn pixel for pixel instead of blurred.",
+       "help": "The game's font drawn pixel for pixel instead of blurred (2x and up).",
+       "visible_if": {"video_scale": "2"}},
+      {"type": "segmented", "id": "sprites", "label": "Sprite filter", "ini": "video_sharp_sprites", "default": "0",
+       "sub": "Sharp draws sprites and backgrounds pixel for pixel.",
+       "help": "Sharp draws sprites and backgrounds pixel for pixel. Original stays soft.",
+       "choices": [{"label": "Original", "value": "0"}, {"label": "Sharp", "value": "1"}],
+       "visible_if": {"video_scale": "2"}},
+      {"type": "dropdown", "id": "framerate", "label": "Frame rate", "ini": "video_frame_rate", "default": "0",
+       "source": "frame_rates", "sub": "Extra frames drawn in between. The game keeps its own pace.",
+       "help": "Extra frames drawn in between. The game keeps its own pace.",
+       "choices": [{"label": "Original (60 FPS)", "value": "0"}, {"label": "120 FPS", "value": "120"},
+                   {"label": "240 FPS", "value": "240"}, {"label": "360 FPS", "value": "360"}]},
+      {"type": "segmented", "id": "aspect", "label": "Aspect ratio", "ini": "video_aspect", "default": "0",
+       "sub": "Wider shows more of each stage; the HUD and menus keep their shape.",
+       "help": "Wider than 16:9, stages show more at the sides. The HUD and menus keep their shape.",
+       "choices": [{"label": "16:9", "value": "0"}, {"label": "21:9", "value": "1"}, {"label": "32:9", "value": "2"}]}
+    ],
+    "audio": [
+      {"builtin": "master_volume", "id": "volume", "label": "Volume", "default": "100", "unit": "%",
+       "sub": "The game's sound and music.", "help": "The game's sound and music."}
+    ],
+    "controls": [
+      {"type": "segmented", "id": "buttons", "label": "Button style", "ini": "controls_button_style", "default": "0",
+       "per_player": false,
+       "sub": "The button pictures in the game and in this menu.", "help": "The button pictures the game shows.",
+       "choices": [{"label": "Switch", "value": "0"}, {"label": "Xbox", "value": "1"}, {"label": "PlayStation", "value": "2"}]},
+      {"type": "binding", "id": "up", "label": "Up", "key": "Up", "pad": "dpad_up"},
+      {"type": "binding", "id": "down", "label": "Down", "key": "Down", "pad": "dpad_down"},
+      {"type": "binding", "id": "left", "label": "Left", "key": "Left", "pad": "dpad_left"},
+      {"type": "binding", "id": "right", "label": "Right", "key": "Right", "pad": "dpad_right"},
+      {"type": "binding", "id": "a", "label": "A", "key": "X", "pad": "east"},
+      {"type": "binding", "id": "b", "label": "B", "key": "Z", "pad": "south"},
+      {"type": "binding", "id": "x", "label": "X", "key": "S", "pad": "north"},
+      {"type": "binding", "id": "y", "label": "Y", "key": "A", "pad": "west"},
+      {"type": "binding", "id": "l", "label": "L", "key": "Q", "pad": "lb"},
+      {"type": "binding", "id": "r", "label": "R", "key": "W", "pad": "rb"},
+      {"type": "binding", "id": "zl", "label": "ZL", "key": "1", "pad": "lt"},
+      {"type": "binding", "id": "zr", "label": "ZR", "key": "2", "pad": "rt"},
+      {"type": "binding", "id": "plus", "label": "Plus", "key": "Return", "pad": "start"},
+      {"type": "binding", "id": "minus", "label": "Minus", "key": "Backspace", "pad": "back"}
+    ],
+    "game": [
+      {"type": "dropdown", "id": "language", "label": "Language", "ini": "game_language", "default": "1",
+       "source": "languages", "launcher": false,
+       "sub": "The languages this version has. Used from the next start."},
+      {"type": "segmented", "id": "docked", "label": "Console mode", "ini": "game_docked", "default": "1", "live": true,
+       "sub": "Docked, as on a TV, or handheld. Changes at once.",
+       "help": "Docked, as on a TV, or handheld, as on the console's own screen.",
+       "choices": [{"label": "Docked (TV)", "value": "1"}, {"label": "Handheld", "value": "0"}]},
+      {"type": "text", "id": "player", "label": "Player name", "ini": "player_name", "default": "Player", "max": 32, "ascii": true,
+       "sub": "The name the game sees for your profile, at the next start."}
+    ],
+    "saves": [
+      {"builtin": "open_saves"},
+      {"builtin": "save_stats"},
+      {"builtin": "separator"},
+      {"builtin": "export_saves", "sub": "All of this game's saves, in one .zip file."},
+      {"builtin": "import_saves", "sub": "A .zip, or a folder exported by 0.1. Used from the next start."}
+    ],
+    "recompilation": [
+      {"type": "segmented", "id": "native", "label": "Native code", "ini": "recomp_native", "default": "1", "advanced": true,
+       "sub_source": "recompile_state",
+       "help": "Off runs the game on the interpreter, much slower. For finding problems only.",
+       "choices": [{"label": "On (recompiled)", "value": "1"}, {"label": "Off (interpreter)", "value": "0"}]},
+      {"builtin": "reset_recompilation", "sub": "The launcher recompiles the game's code before it starts again."},
+      {"builtin": "separator"},
+      {"builtin": "about"}
+    ],
+    "system": [
+      {"builtin": "resume"},
+      {"builtin": "restart"},
+      {"builtin": "back_to_launcher"},
+      {"builtin": "quit"}
+    ]
+  }
+}

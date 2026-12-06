@@ -16,10 +16,10 @@
 #include "games/install.h"
 #include "games/library.h"
 #include "games/versions.h"
-#include "launcher/overlay.h"
+#include "launcher/settings.h"
 #include "platform/window.h"
 #include "launcher/ui_theme.h"
-#include "launcher/ui_canvas.h"
+#include "launcher/lcanvas.h"
 #include "recomp/recomp.h"
 #include "platform/icon_data.h"
 
@@ -487,36 +487,36 @@ static void card_name(const launcher *L, int s, const entry *e, char *game, size
 #define BAND_H 24
 #define VERSION_PAD 8   /* left and right of the version, as above and below it */
 #define RING_GAP UI_RING_GAP
-static void draw_cartridge(canvas *c, float x, float y, const entry *e, const char *name, const char *ver, float dim, ui_color ring)
+static void draw_cartridge(lcanvas *c, float x, float y, const entry *e, const char *name, const char *ver, float dim, ui_color ring)
 {
     float cx = x + CARD_W / 2.0f, lx = x + 12, lw = CARD_W - 24;
-    canvas_round_rect(c, x, y, CARD_W, CARD_H, 12, ui_rgb(112, 117, 124), ui_rgb(74, 79, 86));
-    canvas_round_rect_outline(c, x, y, CARD_W, CARD_H, 12, 1.0f, ui_rgba(255, 255, 255, 34));
+    lcanvas_round_rect(c, x, y, CARD_W, CARD_H, 12, ui_rgb(112, 117, 124), ui_rgb(74, 79, 86));
+    lcanvas_round_rect_outline(c, x, y, CARD_W, CARD_H, 12, 1.0f, ui_rgba(255, 255, 255, 34));
     if (ring.a)   /* the selected one's outline, 6 px out like the buttons' focus ring */
-        canvas_round_rect_outline(c, x - RING_GAP, y - RING_GAP, CARD_W + 2 * RING_GAP, CARD_H + 2 * RING_GAP, 12 + RING_GAP, 2.0f, ring);
-    canvas_round_rect(c, cx - 18, y + 6, 36, 5, 2, ui_rgb(48, 52, 58), ui_rgb(48, 52, 58));
-    canvas_round_rect(c, lx, y + 18, lw, BAND_Y + BAND_H - 18, 6, LABEL, LABEL);
-    if (e && e->icon) canvas_image(c, e->icon, e->iw, e->ih, lx + 4, y + 22, lw - 8, lw - 8, 3, 1.0f);
+        lcanvas_round_rect_outline(c, x - RING_GAP, y - RING_GAP, CARD_W + 2 * RING_GAP, CARD_H + 2 * RING_GAP, 12 + RING_GAP, 2.0f, ring);
+    lcanvas_round_rect(c, cx - 18, y + 6, 36, 5, 2, ui_rgb(48, 52, 58), ui_rgb(48, 52, 58));
+    lcanvas_round_rect(c, lx, y + 18, lw, BAND_Y + BAND_H - 18, 6, LABEL, LABEL);
+    if (e && e->icon) lcanvas_image(c, e->icon, e->iw, e->ih, lx + 4, y + 22, lw - 8, lw - 8, 3, 1.0f);
     else {
-        canvas_round_rect(c, lx + 4, y + 22, lw - 8, lw - 8, 3, ui_rgb(226, 226, 226), ui_rgb(204, 204, 204));
-        canvas_text(c, 32, cx - canvas_text_width(32, "?") / 2.0f, y + 90, "?", ui_rgb(160, 160, 160));
+        lcanvas_round_rect(c, lx + 4, y + 22, lw - 8, lw - 8, 3, ui_rgb(226, 226, 226), ui_rgb(204, 204, 204));
+        lcanvas_text(c, 32, cx - lcanvas_text_width(32, "?") / 2.0f, y + 90, "?", ui_rgb(160, 160, 160));
     }
     {
         const ui_color dark = ui_rgb(176, 36, 32);
-        float by = y + BAND_Y, vw = ver[0] ? (float)canvas_text_width(14, ver) + 2 * VERSION_PAD : 0;
-        float vx = lx + lw - vw, nw = lw - vw, tw = fminf((float)canvas_text_width(14, name), nw - 8);
-        canvas_round_rect(c, lx, by, lw, BAND_H, 6, STRIPE, STRIPE);
-        canvas_round_rect(c, lx, by, lw, 8, 0, STRIPE, STRIPE);   /* square top corners */
+        float by = y + BAND_Y, vw = ver[0] ? (float)lcanvas_text_width(14, ver) + 2 * VERSION_PAD : 0;
+        float vx = lx + lw - vw, nw = lw - vw, tw = fminf((float)lcanvas_text_width(14, name), nw - 8);
+        lcanvas_round_rect(c, lx, by, lw, BAND_H, 6, STRIPE, STRIPE);
+        lcanvas_round_rect(c, lx, by, lw, 8, 0, STRIPE, STRIPE);   /* square top corners */
         if (vw > 0) {   /* the version's box: only its bottom right corner is the label's, rounded */
-            canvas_round_rect(c, vx, by, vw, BAND_H, 6, dark, dark);
-            canvas_round_rect(c, vx, by, 8, BAND_H, 0, dark, dark);
-            canvas_round_rect(c, vx, by, vw, 8, 0, dark, dark);
-            canvas_text(c, 14, vx + VERSION_PAD, by + 17, ver, ui_rgb(255, 255, 255));
+            lcanvas_round_rect(c, vx, by, vw, BAND_H, 6, dark, dark);
+            lcanvas_round_rect(c, vx, by, 8, BAND_H, 0, dark, dark);
+            lcanvas_round_rect(c, vx, by, vw, 8, 0, dark, dark);
+            lcanvas_text(c, 14, vx + VERSION_PAD, by + 17, ver, ui_rgb(255, 255, 255));
         }
-        canvas_text_fit(c, 14, lx + (nw - tw) / 2.0f, by + 17, nw - 8, name, ui_rgb(255, 255, 255));
+        lcanvas_text_fit(c, 14, lx + (nw - tw) / 2.0f, by + 17, nw - 8, name, ui_rgb(255, 255, 255));
     }
-    canvas_triangle(c, cx - 7, y + 170, cx + 7, y + 170, cx, y + 177, ui_rgb(42, 45, 50));
-    if (dim > 0) canvas_shade(c, (int)x - 1, (int)y - 1, CARD_W + 2, CARD_H + 2, BG, dim);
+    lcanvas_triangle(c, cx - 7, y + 170, cx + 7, y + 170, cx, y + 177, ui_rgb(42, 45, 50));
+    if (dim > 0) lcanvas_shade(c, (int)x - 1, (int)y - 1, CARD_W + 2, CARD_H + 2, BG, dim);
 }
 
 /* What the panel's main button does for the selected entry; NULL when there's nothing to do. */
@@ -556,17 +556,17 @@ static int lang_options(const launcher *L, int *out)
     const entry *e = current(L, L->cur);
     uint32_t langs = e ? launcher_setting_languages(e->languages) : 0;
     int n = 0;
-    for (int s = 0; s < OVERLAY_LANGUAGES; s++)
+    for (int s = 0; s < SETTINGS_LANGUAGES; s++)
         if (!langs || (langs >> s & 1)) out[n++] = s;
     return n;
 }
 
 /* The language the selected game would start in: the setting, if it has it (the setting is shared
-   by both games, so it may be one this game lacks; see overlay_language_pick). */
+   by both games, so it may be one this game lacks; see settings_language_pick). */
 static int current_language(const launcher *L)
 {
     const entry *e = current(L, L->cur);
-    return overlay_language_pick(L->language, e ? launcher_setting_languages(e->languages) : 0);
+    return settings_language_pick(L->language, e ? launcher_setting_languages(e->languages) : 0);
 }
 
 #define LANG_ROWS 7          /* options shown at once in the dropdown */
@@ -585,31 +585,31 @@ static void lang_popup(const launcher *L, int nopt, float *x, float *y, float *w
     *y = ROW_Y - 8 - (float)*shown * LANG_ITEM_H - 8;
 }
 
-static void column(canvas *c, float x, float w, const char *label, const char *value)
+static void column(lcanvas *c, float x, float w, const char *label, const char *value)
 {
-    canvas_text(c, 14, x, 374, label, MUTED);
-    canvas_text_fit(c, 18, x, 398, w - 12, value, TEXT);
+    lcanvas_text(c, 14, x, 374, label, MUTED);
+    lcanvas_text_fit(c, 18, x, 398, w - 12, value, TEXT);
 }
 
 /* A pill with a word in it (the status badge); returns its width. Drawn right-aligned at right. */
-static float badge(canvas *c, float right, float y, const char *s, ui_color col)
+static float badge(lcanvas *c, float right, float y, const char *s, ui_color col)
 {
-    float w = (float)canvas_text_width(14, s) + 24;
-    canvas_round_rect(c, right - w, y, w, 26, 13, ui_rgba(col.r, col.g, col.b, 46), ui_rgba(col.r, col.g, col.b, 46));
-    canvas_text(c, 14, right - w + 12, y + 18, s, col);
+    float w = (float)lcanvas_text_width(14, s) + 24;
+    lcanvas_round_rect(c, right - w, y, w, 26, 13, ui_rgba(col.r, col.g, col.b, 46), ui_rgba(col.r, col.g, col.b, 46));
+    lcanvas_text(c, 14, right - w + 12, y + 18, s, col);
     return w;
 }
 
 /* One shortcut: a keycap and what it does; returns the width it took (draw = false: measure only). */
-static float shortcut(canvas *c, float x, const char *key, const char *what, bool draw, bool on)
+static float shortcut(lcanvas *c, float x, const char *key, const char *what, bool draw, bool on)
 {
-    float kw = (float)canvas_text_width(14, key) + 18, w = kw + 8 + (float)canvas_text_width(14, what);
+    float kw = (float)lcanvas_text_width(14, key) + 18, w = kw + 8 + (float)lcanvas_text_width(14, what);
     if (draw) {   /* a shortcut that does nothing now (during a job) is drawn faint */
         uint8_t a = on ? 255 : 80;
-        canvas_round_rect(c, x, 556, kw, 26, 6, ui_rgba(KEYCAP.r, KEYCAP.g, KEYCAP.b, a), ui_rgba(KEYCAP.r, KEYCAP.g, KEYCAP.b, a));
-        canvas_round_rect_outline(c, x, 556, kw, 26, 6, 1.0f, ui_rgba(255, 255, 255, on ? 30 : 12));
-        canvas_text(c, 14, x + 9, 574, key, ui_rgba(TEXT.r, TEXT.g, TEXT.b, a));
-        canvas_text(c, 14, x + kw + 8, 574, what, ui_rgba(MUTED.r, MUTED.g, MUTED.b, a));
+        lcanvas_round_rect(c, x, 556, kw, 26, 6, ui_rgba(KEYCAP.r, KEYCAP.g, KEYCAP.b, a), ui_rgba(KEYCAP.r, KEYCAP.g, KEYCAP.b, a));
+        lcanvas_round_rect_outline(c, x, 556, kw, 26, 6, 1.0f, ui_rgba(255, 255, 255, on ? 30 : 12));
+        lcanvas_text(c, 14, x + 9, 574, key, ui_rgba(TEXT.r, TEXT.g, TEXT.b, a));
+        lcanvas_text(c, 14, x + kw + 8, 574, what, ui_rgba(MUTED.r, MUTED.g, MUTED.b, a));
     }
     return w;
 }
@@ -650,7 +650,7 @@ static const char *item_name(const launcher *L, int kind)
 }
 
 /* What the keys do where the focus is: on the cartridges, on the row, in the open dropdown. */
-static void draw_shortcuts(launcher *L, canvas *c)
+static void draw_shortcuts(launcher *L, lcanvas *c)
 {
     int kind[3];
     float ix[3], iw[3];
@@ -680,13 +680,13 @@ static void draw_shortcuts(launcher *L, canvas *c)
     for (int i = 0; i < n; i++) x += shortcut(c, x, keys[i], whats[i], true, on[i]) + 28;
 }
 
-static void chevron(canvas *c, float x, float y, bool up, ui_color col)
+static void chevron(lcanvas *c, float x, float y, bool up, ui_color col)
 {
-    if (up) canvas_triangle(c, x, y + 3, x + 10, y + 3, x + 5, y - 3, col);
-    else canvas_triangle(c, x, y - 3, x + 10, y - 3, x + 5, y + 3, col);
+    if (up) lcanvas_triangle(c, x, y + 3, x + 10, y + 3, x + 5, y - 3, col);
+    else lcanvas_triangle(c, x, y - 3, x + 10, y - 3, x + 5, y + 3, col);
 }
 
-static void draw_row(launcher *L, canvas *c)
+static void draw_row(launcher *L, lcanvas *c)
 {
     int kind[3];
     float x[3], w[3];
@@ -694,48 +694,48 @@ static void draw_row(launcher *L, canvas *c)
     for (int i = 0; i < n; i++) {
         if (kind[i] == ITEM_MAIN) {
             const char *s = button_label(L);
-            canvas_round_rect(c, x[i], ROW_Y, w[i], ROW_H, 10, ACCENT, ACCENT);
-            canvas_text(c, 24, x[i] + (w[i] - (float)canvas_text_width(24, s)) / 2, ROW_Y + 33, s, ACCENT_INK);
+            lcanvas_round_rect(c, x[i], ROW_Y, w[i], ROW_H, 10, ACCENT, ACCENT);
+            lcanvas_text(c, 24, x[i] + (w[i] - (float)lcanvas_text_width(24, s)) / 2, ROW_Y + 33, s, ACCENT_INK);
         } else if (kind[i] == ITEM_RECOMPILE) {
-            canvas_round_rect_outline(c, x[i], ROW_Y, w[i], ROW_H, 10, 1.5f, ACCENT);
-            canvas_text(c, 18, x[i] + (w[i] - (float)canvas_text_width(18, "Recompile")) / 2, ROW_Y + 31, "Recompile", TEXT);
+            lcanvas_round_rect_outline(c, x[i], ROW_Y, w[i], ROW_H, 10, 1.5f, ACCENT);
+            lcanvas_text(c, 18, x[i] + (w[i] - (float)lcanvas_text_width(18, "Recompile")) / 2, ROW_Y + 31, "Recompile", TEXT);
         } else {
-            const char *lang = overlay_language_names[current_language(L)];
-            float lw = (float)canvas_text_width(14, "Language") + 12;
-            canvas_round_rect(c, x[i], ROW_Y, w[i], ROW_H, 10, KEYCAP, KEYCAP);
-            canvas_round_rect_outline(c, x[i], ROW_Y, w[i], ROW_H, 10, 1.0f, ui_rgba(255, 255, 255, 30));
-            canvas_text(c, 14, x[i] + 16, ROW_Y + 30, "Language", MUTED);
-            canvas_text_fit(c, 18, x[i] + 16 + lw, ROW_Y + 31, w[i] - 16 - lw - 36, lang, TEXT);
+            const char *lang = settings_language_names[current_language(L)];
+            float lw = (float)lcanvas_text_width(14, "Language") + 12;
+            lcanvas_round_rect(c, x[i], ROW_Y, w[i], ROW_H, 10, KEYCAP, KEYCAP);
+            lcanvas_round_rect_outline(c, x[i], ROW_Y, w[i], ROW_H, 10, 1.0f, ui_rgba(255, 255, 255, 30));
+            lcanvas_text(c, 14, x[i] + 16, ROW_Y + 30, "Language", MUTED);
+            lcanvas_text_fit(c, 18, x[i] + 16 + lw, ROW_Y + 31, w[i] - 16 - lw - 36, lang, TEXT);
             chevron(c, x[i] + w[i] - 28, ROW_Y + ROW_H / 2.0f, L->lang_open, TEXT);
         }
         if (L->focus == 1 && L->item == i)   /* the focus ring */
-            canvas_round_rect_outline(c, x[i] - RING_GAP, ROW_Y - RING_GAP, w[i] + 2 * RING_GAP, ROW_H + 2 * RING_GAP, 10 + RING_GAP, 2.0f, ui_rgb(255, 255, 255));
+            lcanvas_round_rect_outline(c, x[i] - RING_GAP, ROW_Y - RING_GAP, w[i] + 2 * RING_GAP, ROW_H + 2 * RING_GAP, 10 + RING_GAP, 2.0f, ui_rgb(255, 255, 255));
     }
 }
 
-static void draw_lang_popup(launcher *L, canvas *c)
+static void draw_lang_popup(launcher *L, lcanvas *c)
 {
-    int opt[OVERLAY_LANGUAGES], nopt, shown;
+    int opt[SETTINGS_LANGUAGES], nopt, shown;
     float x, y, w;
     if (!L->lang_open) return;
     nopt = lang_options(L, opt);
     lang_popup(L, nopt, &x, &y, &w, &shown);
-    canvas_round_rect(c, x, y, w, (float)shown * LANG_ITEM_H + 16, 10, KEYCAP, PANEL_BOTTOM);
-    canvas_round_rect_outline(c, x, y, w, (float)shown * LANG_ITEM_H + 16, 10, 1.0f, ui_rgba(255, 255, 255, 60));
+    lcanvas_round_rect(c, x, y, w, (float)shown * LANG_ITEM_H + 16, 10, KEYCAP, PANEL_BOTTOM);
+    lcanvas_round_rect_outline(c, x, y, w, (float)shown * LANG_ITEM_H + 16, 10, 1.0f, ui_rgba(255, 255, 255, 60));
     for (int r = 0; r < shown; r++) {
         int k = L->lang_top + r;
         float iy = y + 8 + (float)r * LANG_ITEM_H;
         bool hi = k == L->lang_hi;
-        if (hi) canvas_round_rect(c, x + 6, iy, w - 12, LANG_ITEM_H, 6, ACCENT, ACCENT);
-        canvas_text_fit(c, 14, x + 30, iy + 20, w - 48, overlay_language_names[opt[k]], hi ? ACCENT_INK : TEXT);
+        if (hi) lcanvas_round_rect(c, x + 6, iy, w - 12, LANG_ITEM_H, 6, ACCENT, ACCENT);
+        lcanvas_text_fit(c, 14, x + 30, iy + 20, w - 48, settings_language_names[opt[k]], hi ? ACCENT_INK : TEXT);
         if (opt[k] == current_language(L))   /* the current one */
-            canvas_round_rect(c, x + 15, iy + LANG_ITEM_H / 2.0f - 3, 6, 6, 3, hi ? ACCENT_INK : ACCENT, hi ? ACCENT_INK : ACCENT);
+            lcanvas_round_rect(c, x + 15, iy + LANG_ITEM_H / 2.0f - 3, 6, 6, 3, hi ? ACCENT_INK : ACCENT, hi ? ACCENT_INK : ACCENT);
     }
     if (L->lang_top > 0) chevron(c, x + w - 24, y + 10, true, MUTED);
     if (L->lang_top + shown < nopt) chevron(c, x + w - 24, y + (float)shown * LANG_ITEM_H + 6, false, MUTED);
 }
 
-static void draw(launcher *L, canvas *c)
+static void draw(launcher *L, lcanvas *c)
 {
     int slot_of[MAX_CARDS], idx_of[MAX_CARDS], n = cards(L, slot_of, idx_of), sel = selected_card(L, slot_of, idx_of, n);
     const entry *e = current(L, L->cur);
@@ -752,7 +752,7 @@ static void draw(launcher *L, canvas *c)
     }
     float progress = -1;
 
-    canvas_clear(c, BG);
+    lcanvas_clear(c, BG);
     for (int k = 0; k < n; k++) {
         const entry *ce = idx_of[k] >= 0 ? &L->slots[slot_of[k]].e[idx_of[k]] : NULL;
         float x = L->scroll + (float)k * CARD_STEP;
@@ -764,20 +764,20 @@ static void draw(launcher *L, canvas *c)
     }
 
     /* the panel: full width, to the bottom */
-    canvas_round_rect(c, 0, PANEL_Y, CW, CH - PANEL_Y + 20, 18, PANEL_TOP, PANEL_BOTTOM);
-    canvas_round_rect_outline(c, -2, PANEL_Y, CW + 4, CH - PANEL_Y + 20, 18, 1.0f, ui_rgba(255, 255, 255, 26));
+    lcanvas_round_rect(c, 0, PANEL_Y, CW, CH - PANEL_Y + 20, 18, PANEL_TOP, PANEL_BOTTOM);
+    lcanvas_round_rect_outline(c, -2, PANEL_Y, CW + 4, CH - PANEL_Y + 20, 18, 1.0f, ui_rgba(255, 255, 255, 26));
 
     if (!L->scanned) {
-        canvas_text(c, 24, 36, 308, "Looking for your games...", TEXT);
+        lcanvas_text(c, 24, 36, 308, "Looking for your games...", TEXT);
         draw_shortcuts(L, c);
         return;
     }
-    canvas_text_fit(c, 24, 36, 306, 560, e && e->name[0] ? e->name : gname, TEXT);
+    lcanvas_text_fit(c, 24, 36, 306, 560, e && e->name[0] ? e->name : gname, TEXT);
     if (e) {
         char sub[96], ver[32];
         /* where the release is sold: the Western builds are America and Europe's */
         snprintf(sub, sizeof sub, "%s", !strcmp(e->family, "Western") ? "America, Europe" : e->family);
-        canvas_text_fit(c, 14, 36, 330, 560, sub, MUTED);
+        lcanvas_text_fit(c, 14, 36, 330, 560, sub, MUTED);
         snprintf(ver, sizeof ver, "%s", e->version[0] ? e->version : "?");
         column(c, 36, 120, "FORMAT", e->format[0] ? e->format : "?");
         column(c, 168, 120, "VERSION", ver);
@@ -834,19 +834,19 @@ static void draw(launcher *L, canvas *c)
             snprintf(status, sizeof status, "Your keys are missing. Put your prod.keys file in the games folder shown above.");
         else
             snprintf(status, sizeof status, "Put your game dump (NSP or XCI) in the games folder shown above.");
-        canvas_text_fit(c, 14, 36, 330, 700, L->games_dir, MUTED);
+        lcanvas_text_fit(c, 14, 36, 330, 700, L->games_dir, MUTED);
     }
     badge(c, CW - 36, 288, badge_text, badge_col);
     if (progress >= 0) {
-        canvas_round_rect(c, 36, 424, CW - 72, 8, 4, KEYCAP, KEYCAP);
-        if (progress > 0) canvas_round_rect(c, 36, 424, (CW - 72) * progress, 8, 4, ACCENT, ACCENT);
-        canvas_text_fit(c, 14, 36, 450, CW - 72, L->notice[0] ? L->notice : status, L->notice[0] ? TEXT : MUTED);
+        lcanvas_round_rect(c, 36, 424, CW - 72, 8, 4, KEYCAP, KEYCAP);
+        if (progress > 0) lcanvas_round_rect(c, 36, 424, (CW - 72) * progress, 8, 4, ACCENT, ACCENT);
+        lcanvas_text_fit(c, 14, 36, 450, CW - 72, L->notice[0] ? L->notice : status, L->notice[0] ? TEXT : MUTED);
     } else {
         /* a notice (an install finished, a recompile failed) takes the status line's place */
-        canvas_text_fit(c, 14, 36, e ? 440.0f : 374.0f, CW - 72, L->notice[0] ? L->notice : status, L->notice[0] ? TEXT : MUTED);
+        lcanvas_text_fit(c, 14, 36, e ? 440.0f : 374.0f, CW - 72, L->notice[0] ? L->notice : status, L->notice[0] ? TEXT : MUTED);
     }
     draw_row(L, c);
-    canvas_round_rect(c, 36, 536, CW - 72, 1, 0, ui_rgba(255, 255, 255, 22), ui_rgba(255, 255, 255, 22));
+    lcanvas_round_rect(c, 36, 536, CW - 72, 1, 0, ui_rgba(255, 255, 255, 22), ui_rgba(255, 255, 255, 22));
     draw_shortcuts(L, c);
     draw_lang_popup(L, c);
 }
@@ -896,7 +896,7 @@ static void set_language(launcher *L, int lang)
 /* L (not shown): the next console language the selected game declares. */
 static void next_language(launcher *L, int dir)
 {
-    int opt[OVERLAY_LANGUAGES], n = lang_options(L, opt), k = 0;
+    int opt[SETTINGS_LANGUAGES], n = lang_options(L, opt), k = 0;
     if (!n || L->job != JOB_NONE || !L->scanned || !button_label(L)) return;   /* (the L shortcut too) */
     for (int i = 0; i < n; i++)
         if (opt[i] == current_language(L)) k = i;
@@ -913,7 +913,7 @@ static void lang_scroll(launcher *L, int nopt)
 
 static void open_languages(launcher *L)
 {
-    int opt[OVERLAY_LANGUAGES], n = lang_options(L, opt);
+    int opt[SETTINGS_LANGUAGES], n = lang_options(L, opt);
     L->lang_hi = 0;
     for (int i = 0; i < n; i++)
         if (opt[i] == current_language(L)) L->lang_hi = i;
@@ -924,7 +924,7 @@ static void open_languages(launcher *L)
 
 static void lang_step(launcher *L, int d)
 {
-    int opt[OVERLAY_LANGUAGES], n = lang_options(L, opt);
+    int opt[SETTINGS_LANGUAGES], n = lang_options(L, opt);
     L->lang_hi += d;
     if (L->lang_hi < 0) L->lang_hi = 0;
     if (L->lang_hi >= n) L->lang_hi = n - 1;
@@ -933,7 +933,7 @@ static void lang_step(launcher *L, int d)
 
 static void lang_choose(launcher *L)
 {
-    int opt[OVERLAY_LANGUAGES], n = lang_options(L, opt);
+    int opt[SETTINGS_LANGUAGES], n = lang_options(L, opt);
     if (L->lang_hi >= 0 && L->lang_hi < n) set_language(L, opt[L->lang_hi]);
     L->lang_open = false;
 }
@@ -1006,7 +1006,7 @@ static void select_card(launcher *L, int k)
     L->notice[0] = 0;
 }
 
-static void save_bmp(const canvas *c, const char *path)
+static void save_bmp(const lcanvas *c, const char *path)
 {
     FILE *f = fopen(path, "wb");
     uint8_t hdr[54] = {'B', 'M'};
@@ -1033,7 +1033,7 @@ static void save_bmp(const canvas *c, const char *path)
 int launcher_gui(void)
 {
     static launcher L;
-    canvas cv;
+    lcanvas cv;
     SDL_Window *win;
     SDL_Renderer *ren;
     SDL_Texture *tex;
@@ -1068,7 +1068,7 @@ int launcher_gui(void)
     SDL_SetRenderLogicalPresentation(ren, CW, CH, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, CW, CH);
     if (tex) SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
-    if (!tex || !canvas_init(&cv, CW, CH)) {
+    if (!tex || !lcanvas_init(&cv, CW, CH)) {
         fprintf(stderr, "out of memory\n");
         SDL_DestroyRenderer(ren);
         SDL_DestroyWindow(win);
@@ -1162,7 +1162,7 @@ int launcher_gui(void)
                     my = ev.button.y;
                     L.pad_mode = false;
                     if (L.lang_open) {   /* an option, or anywhere else closes it */
-                        int opt[OVERLAY_LANGUAGES], nopt = lang_options(&L, opt), shown;
+                        int opt[SETTINGS_LANGUAGES], nopt = lang_options(&L, opt), shown;
                         float px, py, pw;
                         lang_popup(&L, nopt, &px, &py, &pw, &shown);
                         if (mx >= px && mx < px + pw && my >= py + 8 && my < py + 8 + (float)shown * LANG_ITEM_H) {
@@ -1264,7 +1264,7 @@ int launcher_gui(void)
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
-    canvas_free(&cv);
+    lcanvas_free(&cv);
     for (int s = 0; s < 2; s++)
         for (int i = 0; i < L.slots[s].n; i++) free(L.slots[s].e[i].icon);
     library_free(L.lib);
@@ -1275,6 +1275,7 @@ int launcher_gui(void)
         launcher_play_opts po = {0, false, false, false, true, false, 0};
         po.languages = install_languages(&L.to_play);
         LOGI(SUB_LAUNCHER, "playing %s from %s", L.to_play.id, L.to_play.dir);
+        launcher_set_from_launcher(true);
         if (exefs && romfs) rc = launcher_play(exefs, romfs, L.to_play.title_id, L.to_play.id, &po);
         else { fprintf(stderr, "can't open the installed copy in %s\n", L.to_play.dir); rc = 1; }
         storage_close(romfs);

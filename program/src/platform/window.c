@@ -15,6 +15,8 @@ static int last_key = -1;
 static char typed[64];
 static volatile int pick_state;   /* 0 none, 1 open, 2 picked, 3 cancelled */
 static char picked[1024];
+static bool (*event_hook)(void *sdl_event);
+static win_mouse mouse;      /* since the last win_take_mouse */
 
 bool win_open(const char *title, int w, int h, bool debug_gl, char *msg, size_t cap)
 {
@@ -74,12 +76,33 @@ bool win_pump(void)
     SDL_Event e;
     bool open = true;
     while (SDL_PollEvent(&e)) {
-        input_event(&e);
-        if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+        if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
             open = false;
-        else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11) {
-            win_set_borderless(window, !win_is_borderless(window));
-        } else if (e.type == SDL_EVENT_TEXT_INPUT) {
+            continue;
+        }
+        if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_F11 && !e.key.repeat) {
+            win_set_borderless(window, !win_is_borderless(window));   /* in the overlay too */
+            continue;
+        }
+        if (event_hook && event_hook(&e)) continue;   /* the overlay's: the game never sees it */
+        input_event(&e);
+        if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_WHEEL) {
+            /* in the window's pixels, as everything drawn (a high-density display has more than its points) */
+            float d = SDL_GetWindowPixelDensity(window);
+            if (d <= 0) d = 1;
+            if (e.type == SDL_EVENT_MOUSE_MOTION) {
+                mouse.x = e.motion.x * d;
+                mouse.y = e.motion.y * d;
+                mouse.moved = true;
+            } else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) {
+                mouse.x = e.button.x * d;
+                mouse.y = e.button.y * d;
+                mouse.clicked = true;
+            } else if (e.type == SDL_EVENT_MOUSE_WHEEL) {
+                mouse.wheel += e.wheel.y;
+            }
+        }
+        if (e.type == SDL_EVENT_TEXT_INPUT) {
             size_t n = strlen(typed);
             snprintf(typed + n, sizeof typed - n, "%s", e.text.text);
         } else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
@@ -103,6 +126,22 @@ bool win_pump(void)
 }
 
 void win_swap(void) { SDL_GL_SwapWindow(window); }
+
+void win_set_event_hook(bool (*hook)(void *sdl_event)) { event_hook = hook; }
+void *win_sdl_window(void) { return window; }
+
+void win_pixel_size(int *w, int *h)
+{
+    *w = *h = 0;
+    if (window) SDL_GetWindowSizeInPixels(window, w, h);
+}
+
+void win_take_mouse(win_mouse *m)
+{
+    *m = mouse;
+    mouse.moved = mouse.clicked = false;
+    mouse.wheel = 0;
+}
 
 unsigned win_keys_pressed(void)
 {

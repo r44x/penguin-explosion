@@ -31,6 +31,8 @@ int launcher_gui(void);
 /* main() hands over its --data / --portable options, so "Back to Launcher" can start a new
    launcher with the same data folder. */
 void launcher_remember_args(bool portable, const char *data_dir);
+/* The game was started from our launcher (or a Restart from it): the overlay offers Back to Launcher. */
+void launcher_set_from_launcher(bool on);
 /* Starts a new launcher process (the game window closes right after). */
 bool launcher_spawn_self(void);
 /* Runs this program's command line in a child process ("--cli" then args, with the same data
