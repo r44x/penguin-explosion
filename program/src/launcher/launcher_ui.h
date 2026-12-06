@@ -62,9 +62,10 @@ typedef struct {
     bool scanning;           /* the first scan hasn't come back yet */
     float scan_progress;     /* while scanning: 0..1, and what the scan checks now (lnc_set_scan_progress) */
     char scan_text[160];
-    /* No version found: the shelf holds one generic cartridge, entries[0], made by lnc_set_entries:
-       the game's title (launcher.title, else header.game), the console, the accepted regions (its
-       region) and formats (its format), no version and no status pill; Open games folder. */
+    /* No version found: the shelf starts with one generic cartridge, entries[0], made by
+       lnc_set_entries (any add-ons found follow it): the game's title (launcher.title, else
+       header.game), the console, the accepted regions (its region) and formats (its format), no
+       version and no status pill; Open games folder. */
     bool generic;
 
     int sel;                 /* the selected cartridge */
@@ -150,6 +151,12 @@ void lnc_draw(lnc *l, canvas *c, float scale);
 
 /* The status pill's words and colour (0xRRGGBB) for a state. */
 const char *lnc_state_label(int state);
+/* The pill's word for an entry in a state: an add-on's are an import's ("Imported", "Not imported"). */
+const char *lnc_entry_state_label(const lv_entry *e, int state);
+/* The entry with this id (NULL if none). */
+const lv_entry *lnc_find(const lnc *l, const char *id);
+/* Is this the generic cartridge (nothing found)? */
+bool lnc_is_generic(const lnc *l, const lv_entry *e);
 uint32_t lnc_state_color(int state);
 
 /* A demo's header (launcher_demo.c): its project's initials, names and console, in a copy of the

@@ -40,6 +40,12 @@ typedef struct {
     char problem[192];       /* LV_CANT_RECOMPILE / LV_NOT_FOUND: why, in plain words */
     char picture[PEN_PATH_MAX];   /* the cached picture (ui_image.h BMP), "" or missing: a drawn tile */
     int pic_w, pic_h;        /* the console's picture shape (1:1, 144:80, 4:3), for the tile too */
+    /* An add-on: not a game but a disc the project imports content from for its games (SBPC's demo
+       disc with two extra characters). Its own cartridge after the games, its states read as an
+       import's: Not imported (an Import button, which runs prepare), Importing, Imported (no button),
+       Can't import, Not found. No Play, no options, no project button, "None" for native code. */
+    bool addon;
+    char about[192];         /* an add-on: the status line, what it adds and where it stands ("" for the default) */
 } lv_entry;
 
 typedef struct {

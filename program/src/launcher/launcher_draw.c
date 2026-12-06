@@ -166,7 +166,7 @@ static const lnc_pic *picture(lnc *l, int i)
     if (!p->tried) {
         p->tried = true;
         const launcher_provider *pv = l->prov;
-        if (l->generic) return p;   /* the drawn tile: the game's title and the console */
+        if (lnc_is_generic(l, &l->entries[i])) return p;   /* the drawn tile: the game's title and the console */
         if (pv && pv->picture && pv->picture(pv->user, &l->entries[i], &p->rgba, &p->w, &p->h)) return p;
         if (p->path[0] && !ui_image_load_bmp(p->path, &p->rgba, &p->w, &p->h)) p->rgba = NULL;
     }
@@ -239,15 +239,18 @@ static void draw_picture(dctx *d, int i, float x, float y, float w, float h, flo
 
 /* ---- the status pill ----------------------------------------------------------------------- */
 
-static float pill_w(const dctx *d, int state) { return 8 + 6 + 6 + tw(d, UI_FONT_500, 12, lnc_state_label(state)) + 10; }
+static float pill_w(const dctx *d, const lv_entry *e, int state)
+{
+    return 8 + 6 + 6 + tw(d, UI_FONT_500, 12, lnc_entry_state_label(e, state)) + 10;
+}
 
-static float draw_pill(dctx *d, int state, float x, float y, float a)
+static float draw_pill(dctx *d, const lv_entry *e, int state, float x, float y, float a)
 {
     uint32_t col = lnc_state_color(state);
-    float w = pill_w(d, state), h = 20.4f;
+    float w = pill_w(d, e, state), h = 20.4f;
     rr(d, x, y, w, h, h / 2, hexa(col, 0.1f * a));
     canvas_ellipse(d->c, X(x + 11), X(y + h / 2), S(3), S(3), hexa(col, a));
-    tx(d, UI_FONT_500, 12, x + 20, y + 3, lnc_state_label(state), hexa(col, a));
+    tx(d, UI_FONT_500, 12, x + 20, y + 3, lnc_entry_state_label(e, state), hexa(col, a));
     return w;
 }
 
@@ -258,12 +261,13 @@ typedef struct { const char *label; char value[96]; bool muted; } info_line;
 static int card_lines(const lv_entry *e, info_line *out)
 {
     int n = 0;
+    const char *dash = "\xE2\x80\x94";   /* an add-on imported from a disc no longer there has no format */
     out[n].label = "Version";
-    snprintf(out[n++].value, sizeof out[0].value, "%s", e->version);
+    snprintf(out[n++].value, sizeof out[0].value, "%s", e->version[0] ? e->version : dash);
     out[n].label = "Format";
-    snprintf(out[n++].value, sizeof out[0].value, "%s", e->format);
+    snprintf(out[n++].value, sizeof out[0].value, "%s", e->format[0] ? e->format : dash);
     out[n].label = "Region";
-    snprintf(out[n++].value, sizeof out[0].value, "%s", e->region);
+    snprintf(out[n++].value, sizeof out[0].value, "%s", e->region[0] ? e->region : dash);
     if (e->untested) {
         out[n].label = NULL;
         snprintf(out[n++].value, sizeof out[0].value, "%s", "Untested");
@@ -316,14 +320,14 @@ static float info_w(const dctx *d, const lv_entry *e)
     gen_line gl[GEN_MAX_LINES];
     int n;
     float w = 0;
-    if (d->l->generic) {
+    if (lnc_is_generic(d->l, e)) {
         n = generic_lines(d, e, gl);
         for (int i = 0; i < n; i++)
             if (tw(d, UI_FONT_500, 12, gl[i].text) > w) w = tw(d, UI_FONT_500, 12, gl[i].text);
         return w < GEN_INFO_W ? w : GEN_INFO_W;
     }
     n = card_lines(e, li);
-    w = pill_w(d, lnc_state(d->l, e));
+    w = pill_w(d, e, lnc_state(d->l, e));
     for (int i = 0; i < n; i++)
         if (line_w(d, &li[i]) > w) w = line_w(d, &li[i]);
     return w;
@@ -336,7 +340,7 @@ static float info_h(const dctx *d, const lv_entry *e)
     info_line li[5];
     gen_line gl[GEN_MAX_LINES];
     int n;
-    if (d->l->generic) {
+    if (lnc_is_generic(d->l, e)) {
         n = generic_lines(d, e, gl);
         return (float)n * 14.4f + (n > 0 && gl[n - 1].fact > gl[0].fact ? 6 : 0);
     }
@@ -353,7 +357,7 @@ static void draw_card(dctx *d, int ci, float x, float y, float cw, float ch, flo
     bool hover = lnc_hovered(l, LNH_CART, ci);
     float a = sel ? 1.0f : hover ? 0.85f : 0.6f, pw, ph, top_h, iy, ix;   /* hover: brighter, never the ring */
     info_line li[5];
-    int n = l->generic ? 0 : card_lines(e, li);
+    int n = lnc_is_generic(l, e) ? 0 : card_lines(e, li);
     (void)iw;
     pic_box(e, &pw, &ph);
     top_h = 8 + ph + 8;
@@ -364,7 +368,7 @@ static void draw_card(dctx *d, int ci, float x, float y, float cw, float ch, flo
     draw_picture(d, ei, x + 8, y + 8, pw, ph, a);
     ix = x + 8 + pw + 14;
     iy = y + (top_h - info_h(d, e)) / 2;
-    if (l->generic) {
+    if (lnc_is_generic(l, e)) {
         gen_line gl[GEN_MAX_LINES];
         int ng = generic_lines(d, e, gl);
         for (int i = 0; i < ng; i++) {
@@ -391,7 +395,7 @@ static void draw_card(dctx *d, int ci, float x, float y, float cw, float ch, flo
             tx_fit(d, UI_FONT_500, 12, ix + lw, iy, room - lw, li[i].value, hexa(OVC_HINT, a));
         }
     }
-    if (!l->generic) draw_pill(d, lnc_state(l, e), ix, iy, a);
+    if (!lnc_is_generic(l, e)) draw_pill(d, e, lnc_state(l, e), ix, iy, a);
     rr(d, x, y + top_h, cw, 1, 0, hexa(0xFFFFFF, 0.08f * a));
     tx_fit(d, UI_FONT_600, 14, x + 12, y + top_h + 1 + 10, cw - 24, e->name, hexa(OVC_TEXT, a));
     if (focused) focus_ring(d, x, y, cw, ch, 14);
@@ -518,6 +522,7 @@ static const char *fact_value(const lnc *l, const lv_entry *e, const char *id)
     if (strcmp(id, "format") == 0) return e->format;
     if (strcmp(id, "version") == 0) return e->version;
     if (strcmp(id, "region") == 0) return e->region;
+    if (e->addon) return "None";   /* content for the games, no code of its own */
     switch (lnc_state(l, e)) {
     case LV_READY: return "Recompiled";
     case LV_RECOMPILING: return "Recompiling";
@@ -534,11 +539,17 @@ static void status_text(const lnc *l, const lv_entry *e, char *out, size_t cap)
         snprintf(out, cap, "%s", l->note);
         return;
     }
+    if (e->addon && e->about[0] && lnc_state(l, e) != LV_RECOMPILING) {
+        snprintf(out, cap, "%s", e->about);
+        return;
+    }
     switch (lnc_state(l, e)) {
-    case LV_READY: what = "Recompiled and ready to play."; break;
-    case LV_NOT_RECOMPILED: what = "Found. Recompile it once to play (this can take a few minutes)."; break;
+    case LV_READY: what = e->addon ? "Imported." : "Recompiled and ready to play."; break;
+    case LV_NOT_RECOMPILED:
+        what = e->addon ? "Found. Import it once." : "Found. Recompile it once to play (this can take a few minutes).";
+        break;
     case LV_RECOMPILING:
-        snprintf(pct, sizeof pct, "%s (%d%%)", l->progress_text[0] ? l->progress_text : "Recompiling",
+        snprintf(pct, sizeof pct, "%s (%d%%)", l->progress_text[0] ? l->progress_text : e->addon ? "Importing" : "Recompiling",
                  (int)(l->progress * 100 + 0.5f));
         what = pct;
         break;
@@ -553,8 +564,8 @@ static const char *button_label(const lnc *l, int kind)
     const lv_entry *e = lnc_current(l);
     switch (kind) {
     case LNA_PLAY: return "Play";
-    case LNA_RECOMPILE: return "Recompile";
-    case LNA_BUSY: return "Recompiling\xE2\x80\xA6";
+    case LNA_RECOMPILE: return e && e->addon ? "Import" : "Recompile";
+    case LNA_BUSY: return e && e->addon ? "Importing\xE2\x80\xA6" : "Recompiling\xE2\x80\xA6";
     case LNA_OPEN_GAMES: return "Open games folder";
     case LNA_EXTRA: return e && l->prov && l->prov->extra_label ? l->prov->extra_label(l->prov->user, e) : "";
     default: return "";
@@ -647,30 +658,31 @@ static void draw_details(dctx *d, float top, float *ddx, float *ddy, float *ddw)
     float x0 = PAD, w = d->pw - 2 * PAD, x = x0 + 24, y = top + 18, h, pwid, fx;
     char status[512];
     int st;
-    bool busy;
+    bool busy, gen;
     if (!e) return;
     st = lnc_state(l, e);
     busy = st == LV_RECOMPILING;
+    gen = lnc_is_generic(l, e);
     lnc_build_actions(l);
     /* the card's height first, with the board's text boxes (whole pixels): title 29 + 4 + region 16,
        facts 14 + 6 + 20, status 16 (+ the progress bar), actions 4 + 48, gaps 12, padding 18 */
-    h = 18 + (l->generic ? 29 : 49) + 12 + 40 + 12 + 16 + (busy ? 10 : 0) + 12 + 4 + BTN_H + 18;
+    h = 18 + (gen ? 29 : 49) + 12 + 40 + 12 + 16 + (busy ? 10 : 0) + 12 + 4 + BTN_H + 18;
     rr(d, x0, top, w, h, 16, hexa(0xFFFFFF, 0.03f));
     rr_in(d, x0, top, w, h, 16, 1, hexa(0xFFFFFF, 0.08f));
 
-    pwid = l->generic ? -16 : pill_w(d, st);
+    pwid = gen ? -16 : pill_w(d, e, st);
     tx_fit(d, UI_TITLE_600, 24, x, y, w - 48 - pwid - 16, e->name, hexa(OVC_TEXT, 1));
-    if (!l->generic) {   /* the generic cartridge: the title alone, no region, no pill */
+    if (!gen) {   /* the generic cartridge: the title alone, no region, no pill */
         tx_fit(d, UI_FONT_500, 13, x, y + 29 + 4, w - 48 - pwid - 16, e->region, hexa(OVC_MUTED, 1));
-        draw_pill(d, st, x0 + w - 24 - pwid, y, 1);
+        draw_pill(d, e, st, x0 + w - 24 - pwid, y, 1);
     }
-    y += (l->generic ? 29 : 49) + 12;   /* no region line on the generic cartridge */
+    y += (gen ? 29 : 49) + 12;   /* no region line on the generic cartridge */
 
     fx = x;
-    for (int i = 0; i < (l->generic ? 2 : l->def->lnc_nfacts); i++) {
-        const char *id = l->generic ? "" : l->def->lnc_facts[i];
-        const char *label = l->generic ? (i ? "Accepted formats" : "Accepted regions") : fact_label(id);
-        const char *value = l->generic ? (i ? e->format : e->region) : fact_value(l, e, id);
+    for (int i = 0; i < (gen ? 2 : l->def->lnc_nfacts); i++) {
+        const char *id = gen ? "" : l->def->lnc_facts[i];
+        const char *label = gen ? (i ? "Accepted formats" : "Accepted regions") : fact_label(id);
+        const char *value = gen ? (i ? e->format : e->region) : fact_value(l, e, id);
         ui_type lt = ty(d, UI_MONO_500, 11);
         float lw, vw;
         lt.spacing = 2 * d->s;

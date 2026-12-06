@@ -16,6 +16,22 @@ const char *lnc_state_label(int state)
     return state >= 0 && state < LV_STATES ? names[state] : "?";
 }
 
+const char *lnc_entry_state_label(const lv_entry *e, int state)
+{
+    static const char *const names[LV_STATES] = {"Imported", "Not imported", "Importing", "Can't import", "Not found"};
+    if (!e || !e->addon) return lnc_state_label(state);
+    return state >= 0 && state < LV_STATES ? names[state] : "?";
+}
+
+const lv_entry *lnc_find(const lnc *l, const char *id)
+{
+    for (int i = 0; id && i < l->nentries; i++)
+        if (strcmp(l->entries[i].id, id) == 0) return &l->entries[i];
+    return NULL;
+}
+
+bool lnc_is_generic(const lnc *l, const lv_entry *e) { return l->generic && e == &l->entries[0]; }
+
 uint32_t lnc_state_color(int state)
 {
     static const uint32_t colors[LV_STATES] = {0x4ADE80, 0xF5C542, 0x60A5FA, 0xF87171, 0xF87171};
@@ -82,10 +98,19 @@ static void add_items(char *out, size_t cap, const char *list)
     }
 }
 
-/* Nothing found: one cartridge for the game, with what it accepts. */
-static void make_generic(lnc *l, const lv_entry *in, int n)
+/* No game found: one cartridge for the game, with what it accepts, before the add-ons (already in
+   entries[0..count-1], moved up one). */
+static void make_generic(lnc *l, const lv_entry *in, int n, int count)
 {
     lv_entry *g = &l->entries[0];
+    if (count > LV_MAX_ENTRIES - 1) count = LV_MAX_ENTRIES - 1;
+    if (l->ncarts > count) l->ncarts = count;
+    memmove(&l->entries[1], &l->entries[0], (size_t)count * sizeof l->entries[0]);
+    memmove(&l->carts[1], &l->carts[0], (size_t)l->ncarts * sizeof l->carts[0]);
+    for (int i = 1; i <= l->ncarts; i++) {
+        l->carts[i].first++;
+        l->carts[i].shown++;
+    }
     const char *title = l->def->lnc_title[0] ? l->def->lnc_title : l->def->game;
     memset(g, 0, sizeof *g);
     copy(g->name, sizeof g->name, title);
@@ -93,12 +118,13 @@ static void make_generic(lnc *l, const lv_entry *in, int n)
     g->pic_w = n > 0 ? in[0].pic_w : 1;
     g->pic_h = n > 0 ? in[0].pic_h : 1;
     for (int i = 0; i < n; i++) {
+        if (in[i].addon) continue;
         add_items(g->region, sizeof g->region, in[i].region);
         add_items(g->format, sizeof g->format, in[i].format);
     }
     snprintf(g->problem, sizeof g->problem, "Put your dump of %s in the games folder.", title);
-    l->nentries = 1;
-    l->ncarts = 1;
+    l->nentries = count + 1;
+    l->ncarts++;
     l->carts[0].first = l->carts[0].shown = 0;
     l->carts[0].count = 1;
     l->generic = true;
@@ -145,7 +171,11 @@ void lnc_set_entries(lnc *l, const lv_entry *in, int n)
             if (pick[0] && strcmp(l->entries[k].id, pick) == 0) c->shown = k;
     }
     l->nentries = count;
-    if (count == 0) make_generic(l, in, n);
+    {
+        bool game = false;   /* add-ons alone: the generic cartridge first, so the game still asks for its dump */
+        for (int i = 0; i < count; i++) game |= !l->entries[i].addon;
+        if (!game) make_generic(l, in, n, count);
+    }
     count = l->nentries;
     for (int i = 0; i < count; i++) copy(l->pics[i].path, sizeof l->pics[i].path, l->entries[i].picture);
     l->sel = 0;
@@ -166,6 +196,15 @@ void lnc_build_actions(lnc *l)
     l->nacts = 0;
     if (!e) return;
     st = lnc_state(l, e);
+    if (e->addon) {   /* Import, once; nothing to play */
+        if (st == LV_NOT_RECOMPILED) l->acts[n++].kind = LNA_RECOMPILE;
+        else if (st == LV_RECOMPILING) l->acts[n++].kind = LNA_BUSY;
+        else if (st != LV_READY) l->acts[n++].kind = LNA_OPEN_GAMES;
+        l->nacts = n;
+        l->act = 0;
+        if (l->zone == 1 && n == 0) l->zone = 0;
+        return;
+    }
     switch (st) {
     case LV_READY: l->acts[n++].kind = LNA_PLAY; break;
     case LV_NOT_RECOMPILED: l->acts[n++].kind = LNA_RECOMPILE; break;
@@ -180,7 +219,7 @@ void lnc_build_actions(lnc *l)
             l->acts[n].kind = LNA_OPTION;
             l->acts[n++].row = r;
         }
-    extra = l->prov && l->prov->extra_label && !l->generic ? l->prov->extra_label(l->prov->user, e) : NULL;
+    extra = l->prov && l->prov->extra_label && !lnc_is_generic(l, e) ? l->prov->extra_label(l->prov->user, e) : NULL;
     if (st != LV_RECOMPILING && extra && extra[0] && n < LNC_MAX_ACTIONS) l->acts[n++].kind = LNA_EXTRA;
     l->nacts = n;
     if (l->act >= n) l->act = n - 1;

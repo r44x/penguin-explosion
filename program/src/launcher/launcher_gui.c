@@ -210,7 +210,9 @@ static void poll_prepare(void)
     if (G.prep_rc != 0) {
         char note[192];
         LOGW(SUB_LAUNCHER, "recompiling %s failed (exit %d), see %s", G.prep_id, G.prep_rc, G.prep_log);
-        snprintf(note, sizeof note, "Recompiling failed (exit code %d). The details are in logs/prepare.log.", G.prep_rc);
+        const lv_entry *e = lnc_find(&G.ui, G.prep_id);
+        snprintf(note, sizeof note, "%s failed (exit code %d). The details are in logs/prepare.log.",
+                 e && e->addon ? "Importing" : "Recompiling", G.prep_rc);
         lnc_set_note(&G.ui, G.prep_id, note);
     } else {
         LOGI(SUB_LAUNCHER, "recompiled %s", G.prep_id);

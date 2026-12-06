@@ -2385,7 +2385,7 @@ static int list_versions(const char *folder)
     int n = scan_versions(folder, e, LV_MAX_ENTRIES);
     for (int i = 0; i < n; i++)
         printf("%-24s %s %s (%s, %s): %s%s%s%s\n", e[i].id, e[i].name, e[i].version, e[i].format, e[i].region,
-               lnc_state_label(e[i].state), e[i].untested ? ", untested" : "", e[i].problem[0] ? " - " : "", e[i].problem);
+               lnc_entry_state_label(&e[i], e[i].state), e[i].untested ? ", untested" : "", e[i].problem[0] ? " - " : "", e[i].problem);
     if (!n) printf("no supported versions\n");
     return 0;
 }
@@ -2428,7 +2428,7 @@ static int prepare_version(int argc, char **argv)
             fprintf(stderr, "%s: %s\n", e[i].id, e[i].problem[0] ? e[i].problem : lnc_state_label(e[i].state));
             return 3;
         }
-        printf("recompiling %s (%s %s)\n", e[i].id, e[i].name, e[i].version);
+        printf("%s %s (%s %s)\n", e[i].addon ? "importing" : "recompiling", e[i].id, e[i].name, e[i].version);
         if (!p->prepare || !p->prepare(p->user, &e[i], prep_progress, &ctx, err, sizeof err)) {
             fprintf(stderr, "%s: %s\n", e[i].id, err[0] ? err : "failed");
             LOGE(SUB_LAUNCHER, "prepare %s: %s", e[i].id, err[0] ? err : "failed");
