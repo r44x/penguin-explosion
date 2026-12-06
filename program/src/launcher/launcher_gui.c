@@ -2,9 +2,9 @@
    SDL window, the F1 overlay over it, and the work it asks for, none of it on the UI thread:
      scan       the provider's scan on a worker thread (at start, after a recompilation, and when the
                 window comes back to the front: dumps may have been added)
-     recompile  a child process, "<self> --data <data> --cli prepare <id> --status <file>", waited for by a
+     recompile  a child process, "<self> [--data <data>] --cli prepare <id> --status <file>", waited for by a
                 worker thread; its progress comes through the status file ("0.42<TAB>what it does")
-     play       "<self> --data <data> --play <id> --from-launcher" started on its own (the game then
+     play       "<self> [--data <data>] --play <id> --from-launcher" started on its own (the game then
                 offers Back to Launcher), then the launcher quits
    Development switches: PEN_LAUNCHER_SHOT=<file.bmp> saves the first frame and quits;
    PEN_LAUNCHER_DEMO=<switch|psp|saturn|recompiling> shows the demo provider's made-up versions. */
@@ -94,12 +94,33 @@ static void poll_scan(void)
     }
 }
 
+/* The program itself with the options it was started with, as the overlay's Restart does. Never
+ * "--data <paths_data_dir()>": in the repository layout that would move the built games to
+ * recompiled/generated, and the game would find no recompiled copy (RECOMPLAUNCHER_DATA is inherited). */
+static int self_args(const char **argv)
+{
+    int n = 0;
+    argv[n++] = launcher_argv()[0];
+    if (paths_data_arg()) {
+        argv[n++] = "--data";
+        argv[n++] = paths_data_arg();
+    } else if (paths_is_portable()) {
+        argv[n++] = "--portable";
+    }
+    return n;
+}
+
 static void prepare_worker(void *arg)
 {
-    const char *self = launcher_argv()[0];
-    const char *argv[] = {self, "--data", paths_data_dir(), "--cli", "prepare", G.prep_id, "--status", G.status_path, NULL};
-    int rc;
+    const char *argv[10];
+    int rc, n = self_args(argv);
     (void)arg;
+    argv[n++] = "--cli";
+    argv[n++] = "prepare";
+    argv[n++] = G.prep_id;
+    argv[n++] = "--status";
+    argv[n++] = G.status_path;
+    argv[n] = NULL;
     rc = proc_run(argv, G.prep_log);
     pen_mutex_lock(&G.lock);
     G.prep_rc = rc;
@@ -180,7 +201,12 @@ static void poll_prepare(void)
 
 static bool start_play(const char *id)
 {
-    const char *argv[] = {launcher_argv()[0], "--data", paths_data_dir(), "--play", id, "--from-launcher", NULL};
+    const char *argv[10];
+    int n = self_args(argv);
+    argv[n++] = "--play";
+    argv[n++] = id;
+    argv[n++] = "--from-launcher";
+    argv[n] = NULL;
     LOGI(SUB_LAUNCHER, "playing %s", id);
     if (proc_spawn(argv)) return true;
     LOGE(SUB_LAUNCHER, "could not start %s", argv[0]);

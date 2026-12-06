@@ -9,6 +9,7 @@ static char g_logs[PEN_PATH_MAX];
 static char g_built[PEN_PATH_MAX];
 static char g_root[PEN_PATH_MAX];     /* the repository folder, "" outside the repository layout */
 static char g_games[PEN_PATH_MAX];
+static char g_data_arg[PEN_PATH_MAX];   /* --data, as given */
 static bool g_portable;
 
 static bool user_data_dir(char *out)
@@ -47,7 +48,9 @@ bool paths_init(bool force_portable, const char *data_dir)
     char exe_dir[PEN_PATH_MAX], marker[PEN_PATH_MAX];
     bool have_exe = fs_exe_dir(exe_dir);
 
-    g_root[0] = g_games[0] = 0;
+    g_root[0] = g_games[0] = g_data_arg[0] = 0;
+    if (data_dir && strlen(data_dir) < PEN_PATH_MAX)
+        strcpy(g_data_arg, data_dir);
     if (have_exe && find_root(exe_dir, g_root)) {
         if (!fs_join(g_games, g_root, "games"))
             g_games[0] = 0;
@@ -84,6 +87,7 @@ bool paths_init(bool force_portable, const char *data_dir)
 
 bool paths_is_portable(void) { return g_portable; }
 const char *paths_data_dir(void) { return g_data; }
+const char *paths_data_arg(void) { return g_data_arg[0] ? g_data_arg : NULL; }
 const char *paths_log_dir(void) { return g_logs; }
 const char *paths_built_dir(void) { return g_built; }
 const char *paths_games_dir(void) { return g_games[0] ? g_games : NULL; }
