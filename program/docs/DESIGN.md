@@ -40,7 +40,7 @@ The single reference: decisions, how each part works, supported versions, what t
 
 ## Phases
 
-PCUP's phases (`PCUP/CLAUDE.md`); the milestones above predate them. All phases signed off by the user (2026-12-09): the games run; 0.2.0 promoted from pre-release to release by the user (2026-12-09); still 0.x, 1.0.0 only when the user says.
+PCUP's phases (`PCUP/CLAUDE.md`); the milestones above predate them. All phases signed off by the user (2026-12-09): the games run; 0.2.0 promoted from pre-release to release by the user (2026-12-09); 0.2.1 (2026-12-09, the user's hotfix): in the launcher F1 and L3+R3 no longer open the overlay, which opens only in the game; still 0.x, 1.0.0 only when the user says.
 
 | # | Phase | State |
 |---|---|---|
