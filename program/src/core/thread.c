@@ -12,9 +12,13 @@ void pen_mutex_unlock(pen_mutex *m) { ReleaseSRWLockExclusive((PSRWLOCK)m); }
 void pen_cond_init(pen_cond *c) { InitializeConditionVariable((PCONDITION_VARIABLE)c); }
 void pen_cond_wait(pen_cond *c, pen_mutex *m) { SleepConditionVariableSRW((PCONDITION_VARIABLE)c, (PSRWLOCK)m, INFINITE, 0); }
 
+/* Rounded up to whole milliseconds (SDL sets the system timer to 1 ms): rounded down, a wait of
+   less than 1 ms became 0 and returned at once, so a guest thread sleeping 1.6 ms in a loop spun
+   through the last 0.6 ms retaking the kernel lock (28% of a core in Prinny 1, 2026-12-09). */
 bool pen_cond_wait_ns(pen_cond *c, pen_mutex *m, uint64_t ns)
 {
-    DWORD ms = (DWORD)(ns / 1000000 > 0x7FFFFFFF ? 0x7FFFFFFF : ns / 1000000);
+    uint64_t up = ns / 1000000 + (ns % 1000000 != 0);
+    DWORD ms = (DWORD)(up > 0x7FFFFFFF ? 0x7FFFFFFF : up);
     return SleepConditionVariableSRW((PCONDITION_VARIABLE)c, (PSRWLOCK)m, ms, 0) || GetLastError() != ERROR_TIMEOUT;
 }
 
@@ -59,8 +63,31 @@ void pen_thread_join(pen_thread t)
     CloseHandle(t);
 }
 
-void pen_sleep_ns(uint64_t ns) { Sleep((DWORD)(ns / 1000000)); }
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+/* Sleep() rounds up to the system timer tick (up to 15.6 ms): the sound mixer's 5 ms clock overslept
+   and mixed half its frames late. A high-resolution waitable timer (Windows 10 1803 and later) keeps
+   to the request; Sleep() stays for older systems. One timer per thread. */
+void pen_sleep_ns(uint64_t ns)
+{
+    static _Thread_local HANDLE timer;
+    static _Thread_local bool tried;
+    LARGE_INTEGER due;
+    if (!tried) {
+        tried = true;
+        timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    }
+    due.QuadPart = -(LONGLONG)(ns / 100 ? ns / 100 : 1);   /* relative, in 100 ns */
+    if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+    Sleep((DWORD)(ns / 1000000));
+}
 void pen_yield(void) { SwitchToThread(); }
+uint64_t pen_thread_os_id(void) { return GetCurrentThreadId(); }
 
 uint64_t pen_now_ns(void)
 {
@@ -153,6 +180,7 @@ void pen_sleep_ns(uint64_t ns)
 }
 
 void pen_yield(void) { sched_yield(); }
+uint64_t pen_thread_os_id(void) { return (uint64_t)pthread_self(); }
 
 uint64_t pen_now_ns(void)
 {

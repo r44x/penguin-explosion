@@ -14,6 +14,11 @@ static volatile bool paused;
 
 /* At most this much queued audio: beyond it, frames are dropped so sound can't fall behind. */
 #define MAX_QUEUED_MS 120
+/* When the queue runs dry (the first frame, or after a stall), this much silence goes in front:
+   the game's frames come every 5 ms, but one can be 10-20 ms late (the mixer waits for the kernel
+   lock while a frame is shown), and with nothing queued every late frame was a gap heard as a
+   crackle, worst with the small device buffers of PipeWire and PulseAudio on Linux. */
+#define CUSHION_MS 40
 
 static void wav_header(FILE *f, uint32_t rate, uint32_t data)
 {
@@ -86,6 +91,17 @@ void sound_push(const int16_t *stereo, uint32_t frames, uint32_t rate, void *use
         if (stream) SDL_ResumeAudioStreamDevice(stream);
     }
     if (!stream) return;
-    if (SDL_GetAudioStreamQueued(stream) > (int)(rate * 4 / 1000 * MAX_QUEUED_MS)) return;
+    {
+        int queued = SDL_GetAudioStreamQueued(stream);
+        if (queued > (int)(rate * 4 / 1000 * MAX_QUEUED_MS)) return;
+        if (queued <= 0) {
+            static const int16_t silence[48 * 2 * 10] = {0};   /* 10 ms at 48 kHz */
+            for (uint32_t n = rate * CUSHION_MS / 1000; n; ) {
+                uint32_t c = n < 480 ? n : 480;
+                SDL_PutAudioStreamData(stream, silence, (int)(c * 4));
+                n -= c;
+            }
+        }
+    }
     SDL_PutAudioStreamData(stream, stereo, bytes);
 }

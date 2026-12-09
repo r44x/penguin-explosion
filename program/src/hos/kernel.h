@@ -99,6 +99,9 @@ typedef struct kthread {
     bool woken;
     bool cancelled;         /* CancelSynchronization: the current or next WaitSynchronization ends */
     volatile uint32_t in_svc;   /* the supervisor call in progress + 1 (0 none): for kernel_log_threads */
+    kevent *poll_event;     /* the event its last failed zero-timeout poll was on, referenced (kernel.c, poll_fast) */
+    uint32_t poll_handle;
+    uint64_t poll_last_ns;  /* when it last polled it (a tight spin sleeps a little) */
     /* hooked functions in progress (hle_hook): the caller's return address and first argument */
     uint32_t hook_lr[16], hook_arg[16];
     int hook_depth;
@@ -190,6 +193,11 @@ void kernel_clock_freeze(bool frozen);
 /* The guest's time in ns: the host clock, or the virtual clock in deterministic mode. */
 uint64_t kernel_now_ns(void);
 bool kernel_is_deterministic(void);
+/* The kernel lock, for a host wait inside a guest's call (gpu/renderer.c: the main thread replaying
+   and showing a frame while the game's render thread waits), so the other guest threads' calls go on
+   meanwhile (the sound mixer's clock among them); NULL in deterministic mode, where one thread at a
+   time is the point, and before the game starts. */
+pen_mutex *kernel_host_wait_lock(void);
 /* Deterministic mode, kernel lock held: calls fn every period_ns of virtual time; returns the timer
    (or -1), which kernel_timer_stop ends. */
 int kernel_timer_start(kernel *k, uint64_t period_ns, ktimer_fn fn, void *arg);

@@ -38,6 +38,8 @@ bool hle_hook(kernel *k, const char *symbol, const char *name, hle_fn pre, hle_f
 uint32_t hle_hook_arg(const hle_call *h);
 
 /* Called by the kernel for svc numbers from HLE_SVC_BASE. Kernel lock held. */
+/* The name a replaced function was registered with (NULL past the table). */
+const char *hle_entry_name(uint32_t index);
 void hle_dispatch(kernel *k, kthread *t, uint32_t index);
 /* Zeroed guest memory from the data area (8-aligned), 0 if exhausted. */
 uint32_t hle_alloc(uint32_t size);

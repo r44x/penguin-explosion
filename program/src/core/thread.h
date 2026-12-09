@@ -30,6 +30,8 @@ bool pen_thread_start(pen_thread *t, void (*fn)(void *), void *arg, const char *
 void pen_thread_join(pen_thread t);
 void pen_sleep_ns(uint64_t ns);
 void pen_yield(void);
+/* The OS's id for the calling thread (development: matching profiles to threads). */
+uint64_t pen_thread_os_id(void);
 /* Monotonic nanoseconds since the first call. */
 uint64_t pen_now_ns(void);
 

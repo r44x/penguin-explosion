@@ -839,6 +839,7 @@ static bool step_exec(const char *text)
             step.held = false;
             kernel_clock_freeze(false);
             sound_set_paused(false);
+            audio_output_hold(false);
             return true;
         } else if (!strncmp(line, "peek ", 5)) {
             uint32_t a = (uint32_t)strtoul(line + 5, &e, 16), len = (uint32_t)strtoul(e, NULL, 10);
@@ -982,6 +983,7 @@ static bool step_poll(void)
         step.pending = NULL;
         kernel_clock_freeze(true);
         sound_set_paused(true);
+        audio_output_hold(true);
         if (rest) {
             bool go = step_exec(rest);
             free(rest);
@@ -1531,9 +1533,13 @@ static void run_window(kernel *kn, const launcher_play_opts *po, uint64_t title_
         pressed = pad.buttons & ~prev;
         prev = pad.buttons;
         open = ovh_is_open();
-        if (open && !was_open) sound_set_paused(true);
+        if (open && !was_open) {
+            sound_set_paused(true);
+            audio_output_hold(true);
+        }
         if (!open && was_open) {
             sound_set_paused(false);
+            audio_output_hold(false);
             renderer_set_overlay_layer(NULL, 0, 0, 0, 0, NULL, false);
             swallow = true;   /* the buttons that closed the overlay don't reach the game */
             cp.dirty = true;  /* a page of choices under it shows again */

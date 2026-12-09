@@ -14,6 +14,7 @@
 #include "formats/zstd.h"
 #include "gpu/glsl.h"
 #include "gpu/nvn.h"
+#include "hos/kernel.h"
 #include "hos/memory.h"
 #include "nx/storage.h"
 #include "platform/window.h"
@@ -44,13 +45,23 @@ static struct {
     bool done, closing;
     const nvn_cmd_list *list;
     uint32_t texture;
+    pen_mutex *klock;   /* the kernel lock the requester let go (NULL: it kept it, deterministic mode) */
     uint32_t dirty[512];
     int ndirty;
     bool all_dirty;
 } mb;
+static pen_mutex *service_klock;   /* main thread: the kernel lock it holds while it serves a request */
 
+/* Called by a guest thread inside an NVN call, so with the kernel lock held. It used to keep it
+   while the main thread replayed and showed the frame, vsync included: 5-20 ms a frame in which no
+   other guest thread could make a call, and the sound mixer's clock (hos/services/audio.c) fell
+   behind (heard as crackling at 21:9 and with in-between frames). Now it lets the lock go while it
+   waits; the main thread takes it back for the work that reads NVN's objects (replay, present)
+   and lets it go for the swap. Never taken while holding mb.m, so the order can't deadlock. */
 static void request(int type, const nvn_cmd_list *list, uint32_t texture)
 {
+    pen_mutex *klock = kernel_host_wait_lock();
+    if (klock) pen_mutex_unlock(klock);
     pen_mutex_lock(&mb.m);
     while (mb.req != REQ_NONE && !mb.closing)
         pen_cond_wait(&mb.cv, &mb.m);
@@ -58,6 +69,7 @@ static void request(int type, const nvn_cmd_list *list, uint32_t texture)
         mb.req = type;
         mb.list = list;
         mb.texture = texture;
+        mb.klock = klock;
         mb.done = false;
         pen_cond_broadcast(&mb.cv);
         while (!mb.done && !mb.closing)
@@ -66,6 +78,7 @@ static void request(int type, const nvn_cmd_list *list, uint32_t texture)
         pen_cond_broadcast(&mb.cv);
     }
     pen_mutex_unlock(&mb.m);
+    if (klock) pen_mutex_lock(klock);
 }
 
 static void be_submit(void *self, const nvn_cmd_list *list) { (void)self; request(REQ_SUBMIT, list, 0); }
@@ -613,7 +626,7 @@ static struct { const image *im; uint64_t due; } queue[MAX_MIDS + 1];
 static int nqueue;
 static const image *last_image;      /* what's on screen, for redraws */
 static uint32_t last_texture;        /* the game's newest frame (renderer_refresh draws it again) */
-static struct { unsigned exact, loose, none, blended, rejected; uint64_t replay_ns, swap_ns, real_ns; unsigned wraps; uint64_t uploaded; } istats;
+static struct { unsigned exact, loose, none, blended, rejected; uint64_t replay_ns, swap_ns, real_ns, wrap_ns; unsigned wraps; uint64_t uploaded; } istats;
 
 static bool rec_grow(void **p, int *cap, int need, size_t size)
 {
@@ -802,15 +815,52 @@ static const uint8_t *ring_src;   /* where the last upload came from (guest memo
 static size_t ring_rec;           /* and its place in the frame record (NO_REC: none) */
 #define NO_REC ((size_t)-1)
 
-static uint32_t ring_upload(uint32_t addr, uint32_t size, uint32_t align)
+/* The ring is used in four quarters, each with a fence. It used to wait for the GPU to finish
+   everything (glFinish) each time it wrapped: 3 times a second at 21:9 with in-between frames, a
+   3-4 ms stall each (2026-12-09). Now, entering a quarter waits only for the fence set when the
+   quarter two after it was entered a lap ago, by which time every draw that read it had been issued
+   (one draw's data never spans more than two quarters); that work is long done, so it rarely waits. */
+#define RING_QUARTERS 4
+#define RING_QUARTER (RING_SIZE / RING_QUARTERS)
+static GLsync ring_fence[RING_QUARTERS];
+static int ring_quarter = -1;   /* the quarter written last */
+
+static void ring_enter(int q)
+{
+    int behind = (q + 2) % RING_QUARTERS;
+    if (ring_fence[q]) {
+        uint64_t t0 = pen_now_ns();
+        while (pen_glClientWaitSync(ring_fence[q], GL_SYNC_FLUSH_COMMANDS_BIT, 1000000000u) == GL_TIMEOUT_EXPIRED) {}
+        pen_glDeleteSync(ring_fence[q]);
+        ring_fence[q] = NULL;
+        istats.wrap_ns += pen_now_ns() - t0;
+    }
+    if (ring_fence[behind]) pen_glDeleteSync(ring_fence[behind]);
+    ring_fence[behind] = pen_glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    ring_quarter = q;
+}
+
+/* Where the next size bytes go (aligned), waiting for the GPU only if it may still read them. */
+static uint32_t ring_place(uint32_t size, uint32_t align)
 {
     uint32_t off = (ring_off + align - 1) & ~(align - 1);
-    if (size > RING_SIZE) size = RING_SIZE;
+    int first, last;
     if (off + size > RING_SIZE) {
-        pen_glFinish();   /* everything that read the old contents is done */
-        istats.wraps++;
         off = 0;
+        istats.wraps++;
     }
+    first = (int)(off / RING_QUARTER);
+    last = (int)((off + (size ? size - 1 : 0)) / RING_QUARTER);
+    for (int q = first; q <= last; q++)
+        if (q != ring_quarter) ring_enter(q);
+    return off;
+}
+
+static uint32_t ring_upload(uint32_t addr, uint32_t size, uint32_t align)
+{
+    uint32_t off;
+    if (size > RING_SIZE) size = RING_SIZE;
+    off = ring_place(size, align);
     ring_src = NULL;
     ring_rec = NO_REC;
     if (mid_pass && mid_up < recs[rec_cur].nup && recs[rec_cur].up[mid_up].addr == addr && recs[rec_cur].up[mid_up].size == size) {
@@ -842,11 +892,7 @@ static uint32_t ring_upload(uint32_t addr, uint32_t size, uint32_t align)
 /* Space in the ring for data written here. */
 static uint32_t ring_alloc(uint32_t size, uint32_t align)
 {
-    uint32_t off = (ring_off + align - 1) & ~(align - 1);
-    if (off + size > RING_SIZE) {
-        pen_glFinish();
-        off = 0;
-    }
+    uint32_t off = ring_place(size, align);
     ring_off = off + size;
     return off;
 }
@@ -1107,6 +1153,11 @@ static void prof_log(void)
 #define UBO_SLOTS (STAGES * GLSL_BINDINGS_PER_STAGE)
 static uint32_t ubo_off[UBO_SLOTS], ubo_size[UBO_SLOTS];
 static uint32_t ubo0_drawn;   /* where the draw's slot 0 block is read from (an in-between frame's blend) */
+/* The same blocks in cached memory: the ring is write-combined, slow to read back (the aspect-ratio
+   check read every draw's block and vertices from it: 11% of the main thread at 21:9, 2026-12-09). */
+static const uint8_t *ubo_src[UBO_SLOTS];
+static const uint8_t *ubo0_src;
+static uint8_t ubo0_blend[0x1000];
 static size_t ubo_rec[UBO_SLOTS];   /* the bound data's place in the frame record (NO_REC: none) */
 static unsigned ubo_gen[UBO_SLOTS];  /* ... in the record of frame rec_serial */
 
@@ -1159,7 +1210,14 @@ static void draw_uniforms(uint64_t data_hash, uint32_t count, uint32_t mode)
             off = ubo_off[s];
             if (pu && ubo_rec[s] != NO_REC && ubo_gen[s] == rec_serial && memcmp(p->blob + pu->off, recs[rec_cur].blob + ubo_rec[s], ubo_size[s]) != 0) {
                 uint32_t o = ring_alloc(ubo_size[s], 256);
-                if (blend_block(ring_ptr + o, p->blob + pu->off, recs[rec_cur].blob + ubo_rec[s], ubo_size[s], mid_f)) {
+                bool cpu = s == 0 && ubo_size[s] <= sizeof ubo0_blend;   /* slot 0: blended in cached memory, then copied */
+                if (blend_block(cpu ? ubo0_blend : ring_ptr + o, p->blob + pu->off, recs[rec_cur].blob + ubo_rec[s], ubo_size[s], mid_f)) {
+                    if (cpu) {
+                        memcpy(ring_ptr + o, ubo0_blend, ubo_size[s]);
+                        ubo0_src = ubo0_blend;
+                    } else if (s == 0) {
+                        ubo0_src = NULL;   /* only in the ring */
+                    }
                     off = o;
                     istats.blended++;
                 } else {
@@ -1168,6 +1226,7 @@ static void draw_uniforms(uint64_t data_hash, uint32_t count, uint32_t mode)
             }
             pen_glBindBufferRange(GL_UNIFORM_BUFFER, s, ring, off, ubo_size[s]);
             if (s == 0) ubo0_drawn = off;
+            if (s == 0 && off == ubo_off[0]) ubo0_src = ubo_src[0];
         }
     }
 }
@@ -1421,14 +1480,15 @@ static void draw(bool indexed, uint32_t mode, uint32_t index_type, uint32_t firs
         if (len > st.vbuf_size[s] - start) len = st.vbuf_size[s] - start;
         off = ring_upload(st.vbuf_addr[s] + start, len, 16);
         if (st.nattr && st.attr[0].stream == (uint32_t)s && stride && len / stride) {   /* (Aspect Ratio) the positions */
-            pos = ring_ptr + off + st.attr[0].offset;
+            const uint8_t *vsrc = ring_src ? ring_src : ring_ptr + off;   /* cached memory, not the ring, when there is a source */
+            pos = vsrc + st.attr[0].offset;
             pos_stride = stride;
             pos_n = (len - st.attr[0].offset) / stride;
             for (int i = 1; i < st.nattr && !rgba; i++)
                 if (st.attr[i].stream == (uint32_t)s && st.attr[i].offset + 4 <= stride && st.wx > 1.0f &&
                     strcmp(nvn_format_name(st.attr[i].format), "RGBA8") == 0)
-                    rgba = ring_ptr + off + st.attr[i].offset;
-            if (pos_n && rgba && (size_t)(rgba - ring_ptr) + (size_t)(pos_n - 1) * stride + 4 > (size_t)off + len) pos_n--;
+                    rgba = vsrc + st.attr[i].offset;
+            if (pos_n && rgba && (size_t)(rgba - vsrc) + (size_t)(pos_n - 1) * stride + 4 > (size_t)len) pos_n--;
         }
         if (target_fps > 0 && ring_src) data_hash = mix64(data_hash ^ xxh64(ring_src, len, (uint64_t)s));
         if (stats.trace_frame && (stats.trace_draws < 3 || getenv("PEN_TRACE_ALL"))) {
@@ -1444,8 +1504,11 @@ static void draw(bool indexed, uint32_t mode, uint32_t index_type, uint32_t firs
         }
         pen_glVertexArrayVertexBuffer(st.vao, (GLuint)s, ring, off, (GLsizei)stride);
     }
+    if (prof_on) { prof_add("(draw: vertex uploads)", pen_now_ns() - pt); pt = pen_now_ns(); }
     ubo0_drawn = ubo_off[0];
+    ubo0_src = ubo_src[0];
     if (target_fps > 0) draw_uniforms(data_hash, count, mode);
+    if (prof_on) { prof_add("(draw: in-between matching)", pen_now_ns() - pt); pt = pen_now_ns(); }
     bool samples_wide = false;   /* a pass over a whole screen target (a copy, an effect): stretched, not narrowed */
     for (int k = 0; k < STAGES * GLSL_BINDINGS_PER_STAGE; k++)
         if (unit_texture[k] && unit_texture[k]->wide) samples_wide = true;
@@ -1453,7 +1516,7 @@ static void draw(bool indexed, uint32_t mode, uint32_t index_type, uint32_t firs
         /* Prinny's per-draw block: the projection's first row at 0x60 narrowed, so more of the world fits the wider
            target and flat things (the HUD, menus, text) keep their shape, centred. A flat draw across the whole
            width (a backdrop, a menu's background, a fade) is left alone: stretched to the edges. */
-        const float *b = (const float *)(ring_ptr + ubo0_drawn);
+        const float *b = (const float *)(ubo0_src ? ubo0_src : ring_ptr + ubo0_drawn);
         bool narrow = b[38] == -1.0f || !spans_width(b, pos, rgba, pos_stride, pos_n, mode, count, indexed ? isrc : NULL, isize, vmin);
         if (stats.trace_frame)
             LOGI(SUB_GPU, "      aspect: %s, %s", b[38] == -1.0f ? "perspective" : "flat", narrow ? "narrowed" : "across the width: stretched");
@@ -1466,13 +1529,12 @@ static void draw(bool indexed, uint32_t mode, uint32_t index_type, uint32_t firs
         }
     }
     if (prof_on) prof_t1 = pen_now_ns();
-    if (prof_on) { prof_add("(draw: vertex uploads)", pen_now_ns() - pt); pt = pen_now_ns(); }
+    if (prof_on) { prof_add("(draw: aspect ratio)", pen_now_ns() - pt); pt = pen_now_ns(); }
     if (getenv("PEN_DEBUG_NOTESTS")) { pen_glDisable(GL_DEPTH_TEST); pen_glDisable(GL_STENCIL_TEST); pen_glDisable(GL_SCISSOR_TEST); pen_glEnable(GL_DEPTH_CLAMP); pen_glDisablei(GL_BLEND, 0); pen_glColorMaski(0, 1, 1, 1, 1); }
     if (mode == 7 && count >= 4) {
         /* quads (core OpenGL has none): two triangles each, as 32-bit indices relative to vmin */
-        uint32_t quads = count / 4, off = (ring_off + 3) & ~3u;
+        uint32_t quads = count / 4, off = ring_place(quads * 24, 4);
         uint32_t *idx;
-        if (off + quads * 24 > RING_SIZE) { pen_glFinish(); off = 0; }
         idx = (uint32_t *)(ring_ptr + off);
         for (uint32_t q = 0; q < quads; q++) {
             uint32_t v[4];
@@ -1550,6 +1612,7 @@ static void replay(const nvn_cmd_list *l)
             pen_glBindBufferRange(GL_UNIFORM_BUFFER, a[0] * GLSL_BINDINGS_PER_STAGE + a[1], ring, off, size);
             if (a[0] * GLSL_BINDINGS_PER_STAGE + a[1] < UBO_SLOTS) {
                 ubo_off[a[0] * GLSL_BINDINGS_PER_STAGE + a[1]] = off;
+                ubo_src[a[0] * GLSL_BINDINGS_PER_STAGE + a[1]] = ring_src;
                 ubo_size[a[0] * GLSL_BINDINGS_PER_STAGE + a[1]] = size;
                 ubo_rec[a[0] * GLSL_BINDINGS_PER_STAGE + a[1]] = ring_rec;
                 ubo_gen[a[0] * GLSL_BINDINGS_PER_STAGE + a[1]] = rec_serial;
@@ -2019,9 +2082,9 @@ static void present(uint32_t texture)
         if (getenv("PEN_PROFILE_REPLAY")) prof_log();
         if (target_fps)
             LOGI(SUB_GPU, "in-between frames: game at %.1f fps, display %d Hz, %d per frame; draws matched %u (+%u by program), %u not; "
-                 "uniform blocks blended %u, too far apart %u; replaying %.2f ms (the game's own %.2f), showing %.2f ms a frame; %u ring wraps, %.1f MB uploaded", 1e9 / (double)frame_ns, display_hz,
+                 "uniform blocks blended %u, too far apart %u; replaying %.2f ms (the game's own %.2f), showing %.2f ms a frame; %u ring laps (%.1f ms waiting for the GPU), %.1f MB uploaded", 1e9 / (double)frame_ns, display_hz,
                  mids_wanted(), istats.exact, istats.loose, istats.none, istats.blended, istats.rejected, istats.replay_ns / 60e6,
-                 istats.real_ns / 60e6, istats.swap_ns / 60e6, istats.wraps, istats.uploaded / 1e6);
+                 istats.real_ns / 60e6, istats.swap_ns / 60e6, istats.wraps, istats.wrap_ns / 1e6, istats.uploaded / 1e6);
         memset(&istats, 0, sizeof istats);
     }
     {
@@ -2246,7 +2309,23 @@ void renderer_set_aspect(int w, int h)
 
 /* A picture setting changed while the game is paused (the menu is open): its last frame drawn again
    from the record, with the new settings, as an in-between frame with nothing to blend. */
+static bool refresh(void);
+
+/* The game is held (the menu): its other threads still run and may make NVN calls, and the replay
+   reads NVN's objects, so it takes the kernel lock as renderer_service does (not for the swap). */
 bool renderer_refresh(void)
+{
+    pen_mutex *klock = kernel_host_wait_lock();
+    bool ok;
+    if (klock) pen_mutex_lock(klock);
+    service_klock = klock;
+    ok = refresh();
+    service_klock = NULL;
+    if (klock) pen_mutex_unlock(klock);
+    return ok;
+}
+
+static bool refresh(void)
 {
     frame_rec *last = &recs[rec_cur ^ 1];
     gl_kept kept;
@@ -2358,7 +2437,9 @@ static void blit_and_swap(GLuint read_fbo, int src_w, int src_h)
     }
     if (layer.on && w > 0 && h > 0) draw_layer(w, h);
     if (capture_path[0] && w > 0 && h > 0) capture_window(w, h);
+    if (service_klock) pen_mutex_unlock(service_klock);   /* the swap waits for vsync: no guest calls wait on it */
     win_swap();
+    if (service_klock) pen_mutex_lock(service_klock);
     pen_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, st.fbo);
 }
 
@@ -2407,6 +2488,7 @@ bool renderer_init(char *msg, size_t cap)
 
 void renderer_service(int timeout_ms)
 {
+    pen_mutex *klock;
     int req;
     uint32_t dirty[512];
     int ndirty;
@@ -2422,12 +2504,15 @@ void renderer_service(int timeout_ms)
         return;
     }
     req = mb.req;
+    klock = mb.klock;
     ndirty = mb.ndirty;
     memcpy(dirty, mb.dirty, (size_t)ndirty * sizeof *dirty);
     all = mb.all_dirty;
     mb.ndirty = 0;
     mb.all_dirty = false;
     pen_mutex_unlock(&mb.m);
+    if (klock) pen_mutex_lock(klock);   /* NVN's objects and guest memory, as the requester had them */
+    service_klock = klock;
 
     /* textures the CPU wrote since the last request */
     for (int i = 0; i < ndirty; i++) {
@@ -2444,6 +2529,8 @@ void renderer_service(int timeout_ms)
         istats.real_ns += pen_now_ns() - t0;
     }
     else if (req == REQ_PRESENT) present(mb.texture);
+    service_klock = NULL;
+    if (klock) pen_mutex_unlock(klock);
 
     pen_mutex_lock(&mb.m);
     mb.done = true;

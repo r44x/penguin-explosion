@@ -25,10 +25,15 @@ typedef char GLchar;
 typedef unsigned char GLubyte;
 typedef ptrdiff_t GLintptr;
 typedef ptrdiff_t GLsizeiptr;
+typedef uint64_t GLuint64;
+typedef struct __GLsync *GLsync;
 typedef void (PEN_GLAPI *GLDEBUGPROC)(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
                                       const GLchar *message, const void *user);
 
 #define GL_FALSE 0
+#define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
+#define GL_SYNC_FLUSH_COMMANDS_BIT 0x00000001
+#define GL_TIMEOUT_EXPIRED 0x911B
 #define GL_TRUE 1
 #define GL_NONE 0
 #define GL_ZERO 0
@@ -235,6 +240,9 @@ typedef void (PEN_GLAPI *GLDEBUGPROC)(GLenum source, GLenum type, GLuint id, GLe
     X(glClipControl, void, (GLenum origin, GLenum depth))                                                       \
     X(glFinish, void, (void))                                                                                   \
     X(glFlush, void, (void))                                                                                    \
+    X(glFenceSync, GLsync, (GLenum condition, GLbitfield flags))                                                \
+    X(glClientWaitSync, GLenum, (GLsync sync, GLbitfield flags, GLuint64 timeout))                              \
+    X(glDeleteSync, void, (GLsync sync))                                                                        \
     X(glPixelStorei, void, (GLenum pname, GLint param))                                                         \
     X(glMemoryBarrier, void, (GLbitfield barriers))                                                             \
     X(glDebugMessageCallback, void, (GLDEBUGPROC cb, const void *user))                                         \

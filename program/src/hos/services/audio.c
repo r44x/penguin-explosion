@@ -58,6 +58,7 @@ typedef struct {
     uint64_t played;           /* samples played since the voice started */
     uint32_t consumed;         /* wave buffers finished */
     uint8_t last_state;
+    bool ended;                /* the last wave buffer finished was marked end of stream */
 } voice_state;
 
 typedef struct {
@@ -77,9 +78,16 @@ typedef struct {
     float *mix;                /* mix_buffers x sample_count */
     int16_t *pcm;              /* the frame for the output, interleaved stereo */
     bool warned_format, warned_submix, warned_effect;
+    /* health, logged every 10 s when something went wrong (audio_health): frames the clock was late
+       for and dropped, its longest wait for the kernel lock, voice frames cut short for lack of data */
+    uint32_t late_frames, caught_up, starved, frames_seen;   /* the sound health log, every 10 s */
+    uint64_t lock_wait_max;
 } renderer;
 
 static audio_output_fn output_fn;
+static volatile bool output_held;
+
+void audio_output_hold(bool held) { output_held = held; }
 static void *output_user;
 
 void audio_output_set(audio_output_fn fn, void *user)
@@ -113,6 +121,7 @@ static bool voice_sample(voice_state *v, uint32_t ch, uint32_t nch, float *out)
         }
         v->offset = 0;
         if (wb[0x18]) continue;   /* looping: plays again until the game replaces it */
+        v->ended = wb[0x19] != 0;
         v->queued[v->cur] = false;
         v->consumed++;
         v->cur = (v->cur + 1) & 3;
@@ -148,7 +157,10 @@ static void mix_voice(renderer *rd, voice_state *v)
             if (!voice_sample(v, c, nch, &cur)) { have = false; break; }
             s[c] = v->prev[c] + (cur - v->prev[c]) * (float)v->frac;
         }
-        if (!have) break;   /* starved: the rest of this frame is silent */
+        if (!have) {   /* starved: the rest of this frame is silent */
+            if (v->played && !v->ended) rd->starved++;   /* mid-sound: the game didn't refill it in time */
+            break;
+        }
         for (uint32_t c = 0; c < nch; c++) {
             uint32_t id = rd32(v->in + 0x140 + c * 4);
             if (id >= rd->nres) continue;
@@ -186,27 +198,66 @@ static void mix_frame(renderer *rd)
     }
 }
 
-/* Signals the frame event every sample_count / sample_rate seconds while the game runs. */
+/* Every 10 s of frames, says in the log if sound was late or cut short (a user's report of crackling
+   sound then shows whether the clock waited or the game didn't feed its voices). */
+static void audio_health(renderer *rd, uint64_t period)
+{
+    if (++rd->frames_seen * period < 10000000000ull) return;
+    if (rd->late_frames || rd->starved || rd->caught_up)
+        LOGI(SUB_AUDIO, "sound over the last 10 s: %u frames mixed late, %u dropped, longest wait for the kernel %.1f ms, "
+             "%u voice frames cut short", rd->caught_up, rd->late_frames, rd->lock_wait_max / 1e6, rd->starved);
+    rd->frames_seen = rd->late_frames = rd->caught_up = rd->starved = 0;
+    rd->lock_wait_max = 0;
+}
+
+/* Late frames are mixed now, up to this many (100 ms); only a longer stall drops time. */
+#define CATCH_UP 20
+
+/* Signals the frame event every sample_count / sample_rate seconds while the game runs.
+   The frame takes the kernel lock, which the game's render thread holds while the main thread
+   replays and shows its frame (up to 10-20 ms with in-between frames at 21:9 or 32:9). A frame
+   that missed its time is mixed as soon as the lock is free, not skipped: skipped frames left
+   holes in the sound, heard as crackling. The output's cushion (platform/sound.c) covers the wait. */
 static void frame_clock(void *p)
 {
     renderer *rd = p;
     uint64_t period = (uint64_t)rd->sample_count * 1000000000u / (rd->sample_rate ? rd->sample_rate : 48000);
     uint64_t next = pen_now_ns() + period;
+    if (getenv("PEN_PROFILE_SVC")) LOGI(SUB_AUDIO, "the sound clock runs on host thread %llu", (unsigned long long)pen_thread_os_id());
     while (!rd->quit && rd->k->state == KS_RUNNING) {
-        uint64_t now = pen_now_ns();
-        if (now < next) {
+        uint64_t now = pen_now_ns(), due;
+        if (now < next || output_held) {
+            if (output_held) next = now + period;   /* the game is held: its sound waits with it */
             pen_sleep_ns(next - now > 1000000 ? 1000000 : next - now);
             continue;
         }
-        next += period;
-        if (next < now) next = now + period;   /* fell behind: don't burst */
-        pen_mutex_lock(&rd->k->lock);
-        if (rd->started) {
-            mix_frame(rd);
-            kevent_signal(rd->event);
+        due = (now - next) / period + 1;   /* frame times passed */
+        if (due > CATCH_UP) {   /* a long stall: don't burst */
+            rd->late_frames += (uint32_t)(due - CATCH_UP);
+            due = CATCH_UP;
+            next = now + period;
+        } else {
+            next += due * period;
         }
-        pen_mutex_unlock(&rd->k->lock);
-        if (rd->started) audio_output_push(rd->pcm, rd->sample_count, rd->sample_rate);
+        rd->caught_up += (uint32_t)(due - 1);
+        /* one frame at a time, the lock let go between them: the game's audio thread answers
+           each frame's event (RequestUpdate) before the next is mixed */
+        for (uint64_t f = 0; f < due && !rd->quit; f++) {
+            uint64_t t0 = pen_now_ns(), w;
+            pen_mutex_lock(&rd->k->lock);
+            w = pen_now_ns() - t0;
+            if (w > rd->lock_wait_max) rd->lock_wait_max = w;
+            if (rd->started) {
+                mix_frame(rd);
+                kevent_signal(rd->event);
+            }
+            pen_mutex_unlock(&rd->k->lock);
+            if (rd->started) {
+                audio_output_push(rd->pcm, rd->sample_count, rd->sample_rate);
+                audio_health(rd, period);
+            }
+            if (f + 1 < due) pen_yield();
+        }
     }
 }
 
@@ -253,7 +304,7 @@ static void voice_update(renderer *rd, const uint8_t *in)
     memcpy(v->in, in, VOICE_IN);
     for (uint32_t s = 0; s < 4; s++)
         if (!in[0x60 + s * 0x38 + 0x1A] && rd32(in + 0x60 + s * 0x38 + 0x14) > rd32(in + 0x60 + s * 0x38 + 0x10))
-            v->queued[s] = true;
+            v->queued[s] = true, v->ended = false;
     if (in[0x0A] == VOICE_STOPPED && v->last_state != VOICE_STOPPED) {
         /* a stopped voice gives its wave buffers back */
         for (uint32_t s = 0; s < 4; s++)

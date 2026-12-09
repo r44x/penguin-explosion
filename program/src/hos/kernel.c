@@ -50,6 +50,7 @@ uint64_t kernel_now_ns(void)
 }
 
 bool kernel_is_deterministic(void) { return g_kernel && g_kernel->det; }
+pen_mutex *kernel_host_wait_lock(void) { return g_kernel && !g_kernel->det ? &g_kernel->lock : NULL; }
 
 static FILE *det_trace_file(void)
 {
@@ -406,6 +407,7 @@ static kthread *thread_new(kernel *k, uint32_t entry, uint32_t arg, uint32_t sta
 }
 
 static void thread_main(void *p);
+static bool profile_svc;
 
 static bool thread_start(kernel *k, kthread *t)
 {
@@ -650,6 +652,56 @@ static uint32_t svc_map_shared_memory(kernel *k, a32_cpu *c)
 
 
 /* WaitSynchronization: r1 = handles, r2 = count, timeout r0 (low) r3 (high, signed ns). */
+/* A game's main loop can poll one event many thousand times a second (Prinny 1 and 2's main thread
+   spins on nn::oe::TryPopNotificationMessage, the applet message event, about 15,000 times a second
+   between frames, 2026-12-09). Each poll took the kernel lock: a host core kept busy and a lock the
+   render and sound threads wait for. So a failed zero-timeout poll of one event is remembered,
+   with a reference so the event can't be freed, and the same poll again is answered without the
+   lock while the event isn't signaled (poll_fast). Not in deterministic mode. Kernel lock held. */
+static void poll_remember(kernel *k, kthread *t, uint32_t h)
+{
+    kevent *e = kernel_handle_get(k, h, KO_EVENT);
+    if (!e || e == t->poll_event) return;
+    kevent_unref(t->poll_event);
+    e->refs++;
+    t->poll_event = e;
+    t->poll_handle = h;
+}
+
+/* Without the kernel lock: true if this supervisor call is the remembered poll and the event still
+   isn't signaled (the answer, a timeout, is set). Anything else takes the normal path. A signal
+   racing with this read is a poll that came a moment earlier, which the game can't tell apart. */
+static bool poll_fast(kernel *k, kthread *t)
+{
+    a32_cpu *c = &t->cpu;
+    uint32_t h, i;
+    kevent *e = t->poll_event;
+    if (!e || c->svc_imm != 0x18 || c->r[0] || c->r[3] || c->r[2] != 1 || t->cancelled || !mem_ok(c->r[1], 4, MEM_R))
+        return false;
+    h = mem_rd32(c->r[1]);
+    i = h - KERNEL_HANDLE_BASE;
+    if (h != t->poll_handle || i == 0 || i >= KERNEL_MAX_HANDLES)
+        return false;
+    if (*(volatile uint8_t *)&k->handles[i].type != KO_EVENT || *(void *volatile *)&k->handles[i].ptr != e ||
+        *(volatile bool *)&e->signaled)
+        return false;
+    c->r[0] = RC_TIMEOUT;
+    return true;
+}
+
+/* Without the kernel lock: SignalProcessWideKey on a key no thread waits on (the key word is 0:
+   svc_wait_key sets it before it lets the mutex go, and it is cleared under the lock when the last
+   waiter leaves) does nothing, so it needs no lock. Prinny 2 signals about 6,000 times a second,
+   mostly with nobody waiting, and waited for the lock about 9% of the time doing so (2026-12-09). */
+static bool signal_fast(kthread *t)
+{
+    a32_cpu *c = &t->cpu;
+    if (c->svc_imm != 0x1D || (c->r[0] & 3) || !mem_ok(c->r[0], 4, MEM_R))
+        return false;
+    a32_fence();
+    return mem_rd32(c->r[0]) == 0;
+}
+
 static uint32_t svc_wait_synchronization(kernel *k, kthread *t)
 {
     a32_cpu *c = &t->cpu;
@@ -676,6 +728,8 @@ static uint32_t svc_wait_synchronization(kernel *k, kthread *t)
         }
         if (timeout == 0 && k->det && k->state == KS_RUNNING)
             det_yield(k, t);
+        if (timeout == 0 && count == 1 && !k->det)
+            poll_remember(k, t, mem_rd32(addr));
         if (timeout == 0 || k->state != KS_RUNNING)
             return RC_TIMEOUT;
         t->wait = WAIT_SYNC;
@@ -770,8 +824,11 @@ static uint32_t svc_wait_key(kernel *k, kthread *t)
     uint64_t deadline = deadline_for(timeout);
     if ((mutex | key) & 3 || !mem_ok(mutex, 4, MEM_R | MEM_W) || !mem_ok(key, 4, MEM_R | MEM_W))
         return RC_INVALID_ADDRESS;
-    mutex_release(k, mutex);
+    /* the key says "waiters" before the mutex is let go: a signal sent once the game has the mutex
+       sees it (signal_fast reads it without the kernel lock) */
     mem_wr32(key, 1);
+    a32_fence();
+    mutex_release(k, mutex);
     t->wait = WAIT_CONDVAR;
     t->wait_addr = key;
     t->wait_mutex = mutex;
@@ -978,11 +1035,48 @@ static bool dispatch_svc(kernel *k, kthread *t)
     return k->state == KS_RUNNING;
 }
 
+/* Development (PEN_PROFILE_SVC): calls, time inside and time waiting for the kernel lock, per
+   supervisor call and replaced function; the busiest logged every 10 s. Kernel lock held. */
+static struct { uint64_t n, ns, wait; } prof[0x100 + HLE_MAX];
+static uint64_t prof_since;
+static volatile uint64_t prof_fast_polls, prof_fast_sleeps, prof_fast_signals;   /* answered without the lock (racy counts) */
+
+static void prof_log(void)
+{
+    uint64_t now = pen_now_ns();
+    int order[24], m = 0;
+    if (!prof_since) prof_since = now;
+    if (now - prof_since < 10000000000ull) return;
+    for (int i = 0; i < (int)(sizeof prof / sizeof *prof); i++) {
+        int j;
+        if (!prof[i].n) continue;
+        for (j = m; j > 0 && prof[order[j - 1]].ns + prof[order[j - 1]].wait < prof[i].ns + prof[i].wait; j--)
+            if (j < 24) order[j] = order[j - 1];
+        if (j < 24) order[j] = i;
+        if (m < 24) m++;
+    }
+    LOGI(SUB_HOS, "supervisor calls over %.1f s (by time inside + waiting for the lock):", (now - prof_since) / 1e9);
+    for (int j = 0; j < m; j++) {
+        int i = order[j];
+        const char *name = i >= 0x100 ? hle_entry_name((uint32_t)(i - 0x100)) : NULL;
+        char svc[16];
+        if (i < 0x100) snprintf(svc, sizeof svc, "svc 0x%02X", i);
+        LOGI(SUB_HOS, "  %-48s %8llu calls %8.1f ms inside %8.1f ms waiting", name ? name : svc, (unsigned long long)prof[i].n,
+             prof[i].ns / 1e6, prof[i].wait / 1e6);
+    }
+    LOGI(SUB_HOS, "  answered without the lock: %llu polls (%llu of them slept 0.1 ms), %llu signals with no waiter",
+         (unsigned long long)prof_fast_polls, (unsigned long long)prof_fast_sleeps, (unsigned long long)prof_fast_signals);
+    prof_fast_polls = prof_fast_sleeps = prof_fast_signals = 0;
+    memset(prof, 0, sizeof prof);
+    prof_since = now;
+}
+
 static void thread_main(void *p)
 {
     kthread *t = p;
     kernel *k = t->k;
     bool is_main = t == k->threads[0];
+    if (profile_svc) LOGI(SUB_HOS, "guest thread %llx runs on host thread %llu", (unsigned long long)t->id, (unsigned long long)pen_thread_os_id());
     while (k->state == KS_RUNNING) {
         a32_stop s;
         char where[200];
@@ -1016,13 +1110,47 @@ static void thread_main(void *p)
             pen_mutex_unlock(&k->lock);
             continue;
         }
-        pen_mutex_lock(&k->lock);
+        if (s == A32_SVC && !k->det && !k->trace_svc && signal_fast(t)) {
+            if (profile_svc) prof_fast_signals++;
+            continue;
+        }
+        if (s == A32_SVC && !k->det && !k->trace_svc && poll_fast(k, t)) {
+            /* The game spins until another thread is done: polls less than 50 us apart sleep 100 us
+               (at most that much later to notice), which frees the host core the spin kept busy;
+               otherwise the threads it waits for get the core first. */
+            uint64_t now = pen_now_ns();
+            if (profile_svc) prof_fast_polls++;
+            if (now - t->poll_last_ns < 50000) {
+                if (profile_svc) prof_fast_sleeps++;
+                pen_sleep_ns(100000);
+            } else {
+                pen_yield();
+            }
+            t->poll_last_ns = pen_now_ns();
+            continue;
+        }
+        {
+            uint64_t w0 = profile_svc ? pen_now_ns() : 0, w1;
+            pen_mutex_lock(&k->lock);
+            w1 = profile_svc ? pen_now_ns() : 0;
+            if (profile_svc && s == A32_SVC) {
+                uint32_t n = t->cpu.svc_imm, i = n >= HLE_SVC_BASE ? 0x100 + (n - HLE_SVC_BASE) : n & 0xFF;
+                if (i < sizeof prof / sizeof *prof) prof[i].wait += w1 - w0;
+            }
+        }
         if (k->dock_request) applet_take_dock_request(k);
         if (s == A32_SVC) {
             bool go_on;
+            uint32_t n = t->cpu.svc_imm, pi = n >= HLE_SVC_BASE ? 0x100 + (n - HLE_SVC_BASE) : n & 0xFF;
+            uint64_t p0 = profile_svc ? pen_now_ns() : 0;
             t->in_svc = t->cpu.svc_imm + 1;
             go_on = dispatch_svc(k, t);
             t->in_svc = 0;
+            if (profile_svc && pi < sizeof prof / sizeof *prof) {
+                prof[pi].n++;
+                prof[pi].ns += pen_now_ns() - p0;
+                prof_log();
+            }
             if (k->det && go_on && k->token == t) {
                 det_account(k, t);
                 if (t->det_left <= 0) {
@@ -1058,12 +1186,15 @@ static void thread_main(void *p)
     }
     if (is_main && k->state == KS_RUNNING)
         kernel_stop(k, KS_EXITED, "the main thread ended");
+    kevent_unref(t->poll_event);
+    t->poll_event = NULL;
     pen_mutex_unlock(&k->lock);
 }
 
 void kernel_start(kernel *k, uint64_t max_steps)
 {
     k->max_steps = max_steps;
+    profile_svc = getenv("PEN_PROFILE_SVC") != NULL;
     pen_mutex_lock(&k->lock);
     if (k->det) {
         if (getenv("PEN_DET_SLICE") && atoi(getenv("PEN_DET_SLICE")) > 0) det_slice = atoi(getenv("PEN_DET_SLICE"));

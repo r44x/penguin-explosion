@@ -162,6 +162,8 @@ bool hle_hook(kernel *k, const char *symbol, const char *name, hle_fn pre, hle_f
     return true;
 }
 
+const char *hle_entry_name(uint32_t index) { return index < count ? table[index].name : NULL; }
+
 void hle_dispatch(kernel *k, kthread *t, uint32_t index)
 {
     hle_call h = {k, t, &t->cpu, NULL, NULL, false};
