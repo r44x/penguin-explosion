@@ -40,7 +40,7 @@ The single reference: decisions, how each part works, supported versions, what t
 
 ## Phases
 
-PCUP's phases (`PCUP/CLAUDE.md`); the milestones above predate them. Current phase: **5, Hardware / OS model** (2026-12-02).
+PCUP's phases (`PCUP/CLAUDE.md`); the milestones above predate them. All phases signed off by the user (2026-12-09): the games run; releases are 0.x pre-releases until the user says otherwise.
 
 | # | Phase | State |
 |---|---|---|
@@ -49,11 +49,11 @@ PCUP's phases (`PCUP/CLAUDE.md`); the milestones above predate them. Current pha
 | 2 | Interpreter + loader | done: modules load at their addresses, `test_cpu` (hand-assembled), `--cli boot` reports where and why it stopped |
 | 3 | First frame (gate) | done, signed off by the user (confirmed long before; recorded 2026-12-04): all six Western builds reach their title and stages and save screenshots from a hidden window; the deep test (intro, stage 1, gate, stage 2) is deterministic, healthy and baselined, and runs after every change |
 | 4 | Recompiler | done: `test_recomp` 0 differences, hints learned from interpreted entry points, Code measured |
-| 5 | Hardware / OS model | in progress: stage 1 plays on every Western build; saving works in both games, every Western build; the second stage of both games reached and played on every Western build (deep test `stage2`, 2026-12-03); the stages after it not seen |
-| 6 | Video, sound, input | partly ahead: picture, sound and controller work through SDL3 |
-| 7 | Launcher and overlay | partly ahead: launcher written; F1 / L3+R3 is the PCUP Overlay since 2026-12-06 |
-| 8 | Full deep-test baseline | not started (the deep test has the stage 1 scenarios only) |
-| 9 | Release (gate) | not started |
+| 5 | Hardware / OS model | done, signed off by the user 2026-12-09 (was: in progress: stage 1 plays on every Western build; saving works in both games, every Western build; the second stage of both games reached and played on every Western build (deep test `stage2`, 2026-12-03); the stages after it not seen) |
+| 6 | Video, sound, input | done, signed off by the user 2026-12-09 (was: partly ahead: picture, sound and controller work through SDL3) |
+| 7 | Launcher and overlay | done, signed off by the user 2026-12-09 (was: partly ahead: launcher written; F1 / L3+R3 is the PCUP Overlay since 2026-12-06) |
+| 8 | Full deep-test baseline | done, signed off by the user 2026-12-09 (was: not started (the deep test has the stage 1 scenarios only)) |
+| 9 | Release (gate) | done, signed off by the user 2026-12-09 (was: not started) |
 
 ## Layout
 
