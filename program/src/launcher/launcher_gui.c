@@ -1,5 +1,6 @@
 /* The launcher window (docs/LAUNCHER.md): launcher_ui.c's shelf of versions, details and actions in an
-   SDL window, the F1 overlay over it, and the work it asks for, none of it on the UI thread:
+   SDL window, its settings kept by the overlay host (whose F1 overlay opens only in the game), and
+   the work it asks for, none of it on the UI thread:
      scan       the provider's scan on a worker thread (at start, after a recompilation, and when the
                 window comes back to the front: dumps may have been added)
      recompile  a child process, "<self> [--data <data>] --cli prepare <id> --status <file>", waited for by a
@@ -274,6 +275,12 @@ static bool on_event(void *sdl_event)
 {
     SDL_Event *e = sdl_event;
     float d = win_pixel_density();
+    /* The overlay opens only in the game window (the user, 2026-12-09): here F1 and L3+R3 do nothing.
+       The sticks' presses never reach the overlay host, so it never sees the combination. */
+    if ((e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F1) ||
+        ((e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+         (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)))
+        return true;
     if (ovh_event(sdl_event)) return true;
     if (e->type == SDL_EVENT_QUIT || e->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
         lnc_ask_quit(&G.ui);   /* as Esc: asked first */
