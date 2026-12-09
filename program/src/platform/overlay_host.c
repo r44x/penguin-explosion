@@ -744,7 +744,14 @@ static void import_saves(const char *zip)
         return;
     }
     date_suffix(date, sizeof date);
-    snprintf(bak, sizeof bak, "%s.bak-%s", H.save_dir, date);
+    {   /* a cut path would move the saves somewhere unexpected: refuse instead */
+        int len = snprintf(bak, sizeof bak, "%s.bak-%s", H.save_dir, date);
+        if (len < 0 || (size_t)len >= sizeof bak) {
+            LOGE(SUB_LAUNCHER, "import saves: the save folder's path is too long");
+            remove_tree(tmp);
+            return;
+        }
+    }
     if (fs_is_dir(H.save_dir) && !fs_rename(H.save_dir, bak)) {
         LOGE(SUB_LAUNCHER, "import saves: could not move the current saves to %s", bak);
         remove_tree(tmp);

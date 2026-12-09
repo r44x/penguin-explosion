@@ -8,7 +8,24 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void copy(char *dst, size_t cap, const char *src) { snprintf(dst, cap, "%s", src ? src : ""); }
+/* Copies src, cut to fit (a copy loop rather than snprintf, which GCC flags when it may cut) */
+static void copy(char *dst, size_t cap, const char *src)
+{
+    size_t n = 0;
+    if (cap == 0) return;
+    while (src && src[n] && n + 1 < cap) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = 0;
+}
+
+/* Appends src to dst, cut to fit */
+static void append(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(dst);
+    if (n < cap) copy(dst + n, cap - n, src);
+}
 
 const char *lnc_state_label(int state)
 {
@@ -245,7 +262,9 @@ int lnc_action_choices(const lnc *l, int i, ov_choice *out, int cap)
         const lnc_cart *c = &l->carts[l->sel];
         for (int k = c->first; k < c->first + c->count && n < cap; k++, n++) {
             const lv_entry *e = &l->entries[k];
-            snprintf(out[n].label, sizeof out[n].label, "%s \xC2\xB7 %s", e->version, e->format);
+            copy(out[n].label, sizeof out[n].label, e->version);   /* the version, a middle dot and the format, cut to fit */
+            append(out[n].label, sizeof out[n].label, " \xC2\xB7 ");
+            append(out[n].label, sizeof out[n].label, e->format);
             copy(out[n].value, sizeof out[n].value, e->id);
         }
     } else if (l->acts[i].kind == LNA_OPTION) {

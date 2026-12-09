@@ -9,9 +9,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Copies src, cut to fit (a copy loop rather than snprintf, which GCC flags when it may cut) */
 static void scopy(char *dst, size_t cap, const char *src)
 {
-    snprintf(dst, cap, "%s", src ? src : "");
+    size_t n = 0;
+    if (cap == 0) return;
+    while (src && src[n] && n + 1 < cap) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = 0;
 }
 
 /* Appends s to dst, stopping at the end of the buffer. */
@@ -419,7 +426,7 @@ static void switch_player(overlay *o, int p)
 
 static void commit_players(overlay *o)
 {
-    char v[8];
+    char v[12];   /* any int */
     snprintf(v, sizeof v, "%d", o->players);
     commit(o, "players", v);
 }

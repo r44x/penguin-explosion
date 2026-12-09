@@ -296,10 +296,12 @@ static void emit_tex(gen *g, uint64_t i, mx_op op)
         if (dc) snprintf(parts[n++], sizeof parts[0], "uintBitsToFloat(%s)", R(g, extra++, a, sizeof a));
         if (n == 1) snprintf(coords, sizeof coords, "%s", parts[0]);
         else {
-            snprintf(coords, sizeof coords, "vec%d(", n);
-            for (int k = 0; k < n; k++) {
-                strncat(coords, parts[k], sizeof coords - strlen(coords) - 1);
-                strncat(coords, k + 1 < n ? ", " : ")", sizeof coords - strlen(coords) - 1);
+            size_t len = (size_t)snprintf(coords, sizeof coords, "vec%d(", n);
+            for (int k = 0; k < n && len < sizeof coords; k++) {
+                /* parts are short; a vecN that didn't fit is cut, as before, without strncat (GCC flags it) */
+                int w = snprintf(coords + len, sizeof coords - len, "%s%s", parts[k], k + 1 < n ? ", " : ")");
+                if (w < 0) break;
+                len += (size_t)w;
             }
         }
     }

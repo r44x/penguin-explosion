@@ -97,9 +97,6 @@ static inline bool st(a32_cpu *c, uint32_t a, const void *in, uint32_t n)
     return true;
 }
 
-static inline bool ld32(a32_cpu *c, uint32_t a, uint32_t *v) { return ld(c, a, v, 4); }
-static inline bool st32(a32_cpu *c, uint32_t a, uint32_t v) { return st(c, a, &v, 4); }
-
 /* BXWritePC / LoadWritePC: bit 0 selects Thumb. */
 static inline void bx_write(a32_cpu *c, uint32_t a)
 {

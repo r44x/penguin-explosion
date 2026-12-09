@@ -304,7 +304,12 @@ static int generic_lines(const dctx *d, const lv_entry *e, gen_line *out)
         for (int i = 0; i < nl && n < GEN_MAX_LINES; i++, n++) {
             const char *at = strstr(full + pos, lines[i]);
             int start = at ? (int)(at - full) : pos, len = (int)strlen(lines[i]);
-            snprintf(out[n].text, sizeof out[n].text, "%s", lines[i]);
+            {   /* cut to fit (a wrapped line is shorter anyway) */
+                size_t k = strlen(lines[i]);
+                if (k >= sizeof out[n].text) k = sizeof out[n].text - 1;
+                memcpy(out[n].text, lines[i], k);
+                out[n].text[k] = 0;
+            }
             out[n].fact = f;
             out[n].label = lab - start < 0 ? 0 : lab - start > len ? len : lab - start;
             pos = start + len;
